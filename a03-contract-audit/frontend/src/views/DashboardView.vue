@@ -8,9 +8,17 @@ import { getHistory } from '@/api/history'
 import type { DashboardSummary } from '@/mock/dashboard'
 import type { HistoryRow } from '@/mock/history'
 import DemoBadge from '@/components/common/DemoBadge.vue'
+import { useAuthStore } from '@/stores/auth'
+import { isRectificationOpen, isRectificationOverdue, isRectificationDueSoon, needsMyAction } from '@/utils/rectification-workspace'
 
 const router = useRouter()
 const rectify = useRectifyStore()
+const auth = useAuthStore()
+const dueCount = computed(() => rectify.items.filter(isRectificationDueSoon).length)
+const overdueCount = computed(() => rectify.items.filter(isRectificationOverdue).length)
+const myCount = computed(() => rectify.items.filter(item => needsMyAction(item, auth)).length)
+const recentError = ref('')
+const recentLoading = ref(true)
 
 // —— 看板聚合 ——
 const summary = ref<DashboardSummary | null>(null)
@@ -33,12 +41,13 @@ async function loadSummary() {
 const recentContracts = ref<HistoryRow[]>([])
 
 async function loadRecentContracts() {
+  recentLoading.value = true
+  recentError.value = ''
   try {
     const data = await getHistory()
     recentContracts.value = data.slice(0, 5)
-  } catch {
-    // 非核心功能，静默失败
-  }
+  } catch { recentError.value = '近期合同加载失败，请重试' }
+  finally { recentLoading.value = false }
 }
 
 onMounted(() => {
@@ -59,14 +68,14 @@ const passRate = computed(() => {
 
 const kpis = computed(() => [
   { label: '累计导入合同', value: String(summary.value?.total_contracts ?? '—'), unit: '份', hint: '当前可见的合同总份数，包含未审查和失败合同', up: true },
-  { label: '待整改项', value: String(rectify.openCount), unit: '项', hint: '当前"待处理"状态的整改项，需尽快跟进', up: false },
+  { label: '待整改项', value: rectify.error ? '—' : String(rectify.openCount), unit: '项', hint: '尚未闭环或完成风险接受的整改项', up: false },
   { label: '累计检出风险', value: String(summary.value?.total_risks ?? '—'), unit: '条', hint: '所有合同审查中 AI 检出的风险条款总数', up: false },
   { label: '风险复核完成率', value: passRate.value, unit: '%', hint: '已确认、已忽略和需修改的风险数 ÷ 总风险数，不代表合同合规率', up: true },
 ])
 
 // —— 待办：取真实"待处理"整改项，最多展示 5 条 ——
 const pendingTodos = computed(() =>
-  rectify.items.filter((r) => r.status === '待处理').slice(0, 5),
+  [...rectify.items.filter(isRectificationOpen)].sort((a, b) => Number(needsMyAction(b, auth)) - Number(needsMyAction(a, auth)) || Number(isRectificationOverdue(b)) - Number(isRectificationOverdue(a)) || (a.due || '9999').localeCompare(b.due || '9999')).slice(0, 5),
 )
 
 const levelColor: Record<string, string> = {
@@ -91,6 +100,7 @@ function formatRelativeTime(isoStr: string): string {
 
 const activity = computed(() =>
   recentContracts.value.map((c) => ({
+    id: String(Number(c.id.replace(/\D/g, ''))), name: c.name,
     text: c.status === '未审查' ? `「${c.name}」已导入，待审查`
       : c.status === '审查中' ? `「${c.name}」审查中`
       : c.status === '解析失败' || c.status === '审查失败' ? `「${c.name}」${c.status}`
@@ -105,6 +115,13 @@ const activity = computed(() =>
 <template>
   <div class="dash">
     <div class="dash-note"><DemoBadge module="dashboard" /></div>
+    <header class="workbench-heading"><div><h2>今天，从待办开始</h2><p>继续核对合同，跟进整改与验收。</p></div><div class="workbench-actions"><el-button @click="router.push({ path: '/audit', query: { view: 'results' } })">继续复核</el-button><el-button type="primary" @click="router.push({ path: '/audit', query: { view: 'inbox' } })">新建审查</el-button></div></header>
+    <section class="priority-row" aria-label="当前待办概况">
+      <button @click="router.push('/rectify?filter=待我处理')"><span>待我处理</span><strong>{{ rectify.error ? '—' : myCount }}</strong><small>按当前角色与权限</small></button>
+      <button @click="router.push('/rectify?filter=待验收')"><span>待验收</span><strong>{{ rectify.error ? '—' : rectify.countByStatus.待复核 }}</strong><small>等待独立复核</small></button>
+      <button @click="router.push('/rectify?filter=已逾期')"><span>已逾期</span><strong class="overdue-value">{{ rectify.error ? '—' : overdueCount }}</strong><small>优先跟进</small></button>
+      <button @click="router.push('/rectify?filter=即将到期')"><span>3 天内到期</span><strong>{{ rectify.error ? '—' : dueCount }}</strong><small>提前安排整改</small></button>
+    </section>
 
     <!-- 加载失败内联错误块（统一 el-result 风格） -->
     <el-result
@@ -118,31 +135,14 @@ const activity = computed(() =>
       </template>
     </el-result>
 
-    <template v-else>
-    <!-- KPI 行 -->
-    <section v-if="loading" class="kpi-row">
-      <el-skeleton v-for="i in 4" :key="i" :rows="2" animated class="kpi-card" />
-    </section>
-    <section v-else class="kpi-row">
-      <article v-for="k in kpis" :key="k.label" class="kpi-card">
-        <div class="kpi-label-row">
-          <span class="kpi-label">{{ k.label }}</span>
-          <el-tooltip :content="k.hint" placement="bottom">
-            <el-icon class="kpi-hint"><QuestionFilled /></el-icon>
-          </el-tooltip>
-        </div>
-        <strong class="kpi-value mono">{{ k.value }}<i>{{ k.unit }}</i></strong>
-      </article>
-    </section>
-
     <section class="dash-grid">
       <!-- 左：整改待办（真实数据） -->
       <el-card shadow="never" class="todo-panel">
         <template #header>
           <div class="panel-head">
-            <span>待处理整改</span>
-            <span v-if="rectify.countByStatus.待处理" class="count-badge">
-              {{ rectify.countByStatus.待处理 }} 项<template v-if="rectify.countByStatus.待处理 > 5"> · 仅显示前 5</template>
+            <span>整改待办</span>
+            <span v-if="!rectify.error && rectify.openCount" class="count-badge">
+              {{ rectify.openCount }} 项<template v-if="rectify.openCount > 5"> · 仅显示前 5</template>
             </span>
           </div>
         </template>
@@ -151,39 +151,42 @@ const activity = computed(() =>
         <div v-if="rectify.loading" class="todo-loading">
           <el-skeleton :rows="3" animated />
         </div>
+        <el-alert v-else-if="rectify.error" title="整改待办加载失败" :description="rectify.error" type="error" :closable="false"><el-button @click="rectify.load(true)">重新加载待办</el-button></el-alert>
         <div v-else-if="pendingTodos.length === 0" class="todo-empty">
           <el-icon :size="28"><CircleCheck /></el-icon>
           <span>暂无待处理整改项</span>
         </div>
         <div v-else>
-          <div
+          <button
             v-for="t in pendingTodos"
             :key="t.id"
             class="todo-item"
-            @click="router.push('/rectify')"
+            @click="router.push({ path: '/rectify', query: { task: t.id } })"
           >
             <span class="todo-bar" :style="{ background: levelColor[t.level] }" />
-            <div class="todo-body">
+            <span class="todo-body">
               <span class="todo-contract">{{ t.contract }}</span>
               <span class="todo-risk">{{ t.risk }}</span>
-            </div>
-            <span class="todo-due mono">{{ t.due }}</span>
+            </span>
+            <span class="todo-due mono">{{ t.status }}<br>{{ t.due || '待设截止日期' }}</span>
             <el-icon class="todo-go"><ArrowRight /></el-icon>
-          </div>
+          </button>
         </div>
       </el-card>
 
       <!-- 右：近期审查动态（真实数据） -->
       <el-card shadow="never" class="activity-panel">
-        <template #header>近期审查动态</template>
-        <div v-if="recentContracts.length === 0" class="activity-empty">
+        <template #header>近期合同</template>
+        <el-skeleton v-if="recentLoading" :rows="3" animated />
+        <el-alert v-else-if="recentError" :title="recentError" type="error" :closable="false"><el-button @click="loadRecentContracts">重新加载近期合同</el-button></el-alert>
+        <div v-else-if="recentContracts.length === 0" class="activity-empty">
           暂无审查记录
         </div>
         <ul v-else class="activity-list">
           <li v-for="(a, i) in activity" :key="i">
             <span class="dot" :class="{ alert: a.high }" />
             <div>
-              <p>{{ a.text }}</p>
+              <router-link :to="{ path: '/audit', query: { contractId: a.id, filename: a.name, view: 'results' } }">{{ a.text }}</router-link>
               <small class="mono">{{ a.time }}</small>
             </div>
           </li>
@@ -198,11 +201,39 @@ const activity = computed(() =>
         </el-button>
       </el-card>
     </section>
-    </template>
+    <section v-if="!error" class="kpi-row secondary-kpis" aria-label="累计审查指标">
+      <article v-for="k in kpis" :key="k.label" class="kpi-card"><span class="kpi-label">{{ k.label }}</span><strong class="kpi-value mono">{{ loading ? '—' : k.value }}<i>{{ k.unit }}</i></strong><p class="metric-hint">{{ k.hint }}</p></article>
+    </section>
   </div>
 </template>
 
 <style scoped>
+.workbench-heading { display:flex; justify-content:space-between; align-items:center; gap:16px; margin-bottom:22px; }
+.workbench-heading h2 { margin:0; font:600 26px/1.5 var(--serif); color:var(--ivory); }
+.workbench-heading p { margin:6px 0 0; color:var(--ivory-dim); font-size:14px; }
+.workbench-actions { display:flex; gap:8px; flex-shrink:0; }
+.priority-row { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); margin-bottom:24px; border:1px solid var(--line-strong); background:var(--ink-2); border-radius:var(--r-sm); }
+.priority-row button { background:none; border:0; border-right:1px solid var(--line); text-align:left; padding:18px 22px; cursor:pointer; font-family:var(--sans); color:var(--ivory); }
+.priority-row button:last-child { border-right:0; }
+.priority-row span,.priority-row small { display:block; font-size:14px; }
+.priority-row small,.metric-hint { color:var(--muted); font-size:12px; line-height:1.7; }
+.priority-row strong { display:block; font:600 32px/1.6 var(--font-data); }
+.priority-row .overdue-value { color:var(--seal); }
+.priority-row button:hover { background:var(--ink-3); }
+.todo-item:focus-visible,.priority-row button:focus-visible { outline:2px solid var(--brass); outline-offset:-3px; }
+.todo-item { width:100%; text-align:left; border:0; background:transparent; font-family:var(--sans); }
+.secondary-kpis { margin-top:24px; }
+.secondary-kpis .kpi-card { background:transparent; padding:14px 18px; }
+.secondary-kpis .kpi-value { font-size:24px; }
+.activity-list li > div { min-width:0; flex:1; }
+.activity-list a { display:block; color:var(--ivory); font-size:14px; line-height:1.7; text-decoration:none; overflow-wrap:anywhere; }
+.activity-list a:hover { text-decoration:underline; }
+@media(max-width:768px) {
+ .workbench-heading { align-items:flex-start; flex-direction:column; }
+ .workbench-heading h2 { font-size:23px; }
+ .priority-row { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .priority-row button { padding:14px; border-bottom:1px solid var(--line); }
+}
 .dash-note {
   margin-bottom: 14px;
 }
@@ -318,7 +349,7 @@ const activity = computed(() =>
   min-width: 0;
 }
 .todo-contract {
-  font-size: 13px;
+  font-size: 14px;
   color: var(--ivory);
   white-space: nowrap;
   overflow: hidden;
@@ -329,7 +360,7 @@ const activity = computed(() =>
   color: var(--muted);
 }
 .todo-due {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ivory-dim);
   white-space: nowrap;
 }
@@ -378,7 +409,7 @@ const activity = computed(() =>
 }
 .activity-list small {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 .history-link {
   margin-top: 10px;

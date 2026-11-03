@@ -37,6 +37,7 @@ import { batchTimingSummary, reviewReasonSummary } from '@/utils/professional-re
 
 const session = useAuditSessionStore()
 const rectify = useRectifyStore()
+onMounted(() => { void rectify.load() })
 const notify = useNotifyStore()
 const auth = useAuthStore()
 const batchStore = useBatchStore()
@@ -794,7 +795,7 @@ const onboardSteps = [
               <span class="eyebrow mono">当前合同 · {{ session.resultStale ? '结果已失效' : session.requiresReview ? '需人工复核' : '机器处理完成' }}</span>
               <h2>{{ session.filename }}</h2>
             </div>
-            <el-button v-if="['legal', 'finance', 'admin'].includes(auth.role)" :icon="'Document'" @click="annotationOpen = true">查看合同原文与批注</el-button>
+            <div class="result-actions"><el-button @click="router.push({ path: '/collaboration', query: { contractId: String(session.contractId), filename: session.filename } })">查看协同与终审</el-button><el-button v-if="['legal', 'finance', 'admin'].includes(auth.role)" :icon="'Document'" @click="annotationOpen = true">查看合同原文与批注</el-button></div>
           </div>
 
           <details class="contract-details" :open="contractDetailsOpen" @toggle="contractDetailsOpen = ($event.target as HTMLDetailsElement).open">
@@ -909,6 +910,11 @@ const onboardSteps = [
     <RiskReviewDrawer
       v-model="drawerOpen"
       :risk="activeRisk"
+      :contract-id="session.contractId"
+      :rectification-id="rectify.items.find(item => item.risk_id === activeRisk?.id)?.id"
+      :rectification-loading="rectify.loading"
+      :rectification-error="rectify.error"
+      @retry-rectifications="rectify.load(true)"
       @confirm="confirmRisk"
       @ignore="ignoreRisk"
     />
@@ -918,6 +924,8 @@ const onboardSteps = [
 </template>
 
 <style scoped>
+.result-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.result-actions .el-button + .el-button { margin-left:0; }
 .workspace-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .workspace-tabs { display: flex; gap: 4px; padding: 4px; min-width: 0; background: var(--ink-3); border: 1px solid var(--line); border-radius: var(--r-md); }
 .workspace-tabs button { display: flex; align-items: center; justify-content: center; gap: 7px; border: 0; border-radius: var(--r-sm); padding: 10px 18px; background: transparent; color: var(--ivory-dim); font: 500 14px/1.4 var(--sans); cursor: pointer; }

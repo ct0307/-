@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRouter, useRoute, onBeforeRouteUpdate, onBeforeRouteLeave } from 'vue-router'
+import { needsMyAction } from '@/utils/rectification-workspace'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRectifyStore, type Rectification, type RectifyStatus } from '@/stores/rectify'
 import { useAuthStore } from '@/stores/auth'
@@ -10,14 +11,20 @@ import type { RectificationMaterial, RectificationPlan, RectificationUpdate } fr
 import RectificationPlanDialog from '@/components/rectify/RectificationPlanDialog.vue'
 import AnnotationModal from '@/components/audit/AnnotationModal.vue'
 
-type ViewFilter = '未闭环' | '已逾期' | '即将到期' | '高风险未闭环' | '全部' | RectifyStatus
+type ViewFilter = '未闭环' | '待我处理' | '待验收' | '已逾期' | '即将到期' | '高风险未闭环' | '全部' | RectifyStatus
 
 const rectify = useRectifyStore()
 const auth = useAuthStore()
 const router = useRouter()
-const filter = ref<ViewFilter>('未闭环')
-const keyword = ref('')
-const page = ref(1)
+const route = useRoute()
+const validFilters: ViewFilter[] = ['未闭环', '待我处理', '待验收', '已逾期', '即将到期', '高风险未闭环', '全部', '待处理', '处理中', '待复核', '待风险接受', '已闭环', '已接受风险']
+function setQuery(values: Record<string, string | undefined>) { return router.replace({ query: { ...route.query, ...values } }) }
+const filter = computed<ViewFilter>({ get: () => validFilters.includes(route.query.filter as ViewFilter) ? route.query.filter as ViewFilter : '未闭环', set: value => { void setQuery({ filter: value, page: undefined }) } })
+const keyword = computed({ get: () => String(route.query.q || ''), set: value => { void setQuery({ q: value || undefined, page: undefined }) } })
+const page = computed({ get: () => Math.max(1, Number(route.query.page) || 1), set: value => { void setQuery({ page: value > 1 ? String(value) : undefined }) } })
+const ownerFilter = computed({ get: () => String(route.query.owner || ''), set: value => { void setQuery({ owner: value || undefined, page: undefined }) } })
+const levelFilter = computed({ get: () => String(route.query.level || ''), set: value => { void setQuery({ level: value || undefined, page: undefined }) } })
+const dueFilter = computed({ get: () => String(route.query.due || ''), set: value => { void setQuery({ due: value || undefined, page: undefined }) } })
 const pageSize = 10
 const changing = ref<Set<string>>(new Set())
 const drawerOpen = ref(false)
@@ -77,12 +84,18 @@ const filtered = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
   let list: Rectification[]
   if (filter.value === '全部') list = rectify.items
+  else if (filter.value === '待我处理') list = rectify.items.filter(item => needsMyAction(item, auth))
+  else if (filter.value === '待验收') list = rectify.items.filter(item => item.status === '待复核')
   else if (filter.value === '未闭环') list = rectify.items.filter(isOpen)
   else if (filter.value === '已逾期') list = rectify.items.filter(isOverdue)
   else if (filter.value === '即将到期') list = rectify.items.filter(isDueSoon)
   else if (filter.value === '高风险未闭环') {
     list = rectify.items.filter((item) => isOpen(item) && item.level === 'high')
   } else list = rectify.items.filter((item) => item.status === filter.value)
+  if (ownerFilter.value.trim()) list = list.filter(item => item.owner.toLowerCase().includes(ownerFilter.value.trim().toLowerCase()))
+  if (levelFilter.value) list = list.filter(item => item.level === levelFilter.value)
+  if (dueFilter.value === 'overdue') list = list.filter(isOverdue)
+  if (dueFilter.value === 'soon') list = list.filter(isDueSoon)
   if (kw) {
     list = list.filter((item) => [item.id, item.contract, item.risk, item.owner, item.note]
       .some((value) => value?.toLowerCase().includes(kw)))
@@ -107,11 +120,11 @@ const levelMeta = {
 const statusType: Record<RectifyStatus, 'info' | 'warning' | 'primary' | 'success'> = {
   待处理: 'info', 处理中: 'warning', 待复核: 'primary', 已闭环: 'success', 待风险接受: 'warning', 已接受风险: 'warning',
 }
-const filters: ViewFilter[] = ['未闭环', '待处理', '处理中', '待复核', '待风险接受', '已闭环', '已接受风险', '全部']
+const filters: ViewFilter[] = ['未闭环', '待我处理', '待验收', '已闭环']
+const moreFilters: ViewFilter[] = ['未闭环', '待我处理', '待验收', '已闭环', '待处理', '处理中', '待复核', '待风险接受', '已接受风险', '全部', '已逾期', '即将到期', '高风险未闭环']
 
 function selectFilter(value: ViewFilter) {
   filter.value = value
-  page.value = 1
 }
 
 function filterCount(value: ViewFilter) {
@@ -122,6 +135,8 @@ function filterCount(value: ViewFilter) {
 }
 
 function openDetail(item: Rectification) {
+  if (route.query.task !== item.id) { void router.push({ query: { ...route.query, task: item.id } }); return }
+  if (drawerOpen.value && activeId.value === item.id) return
   activeId.value = item.id
   resolutionDraft.value = item.status === '处理中' ? '' : item.resolution
   reviewDraft.value = ''
@@ -131,8 +146,39 @@ function openDetail(item: Rectification) {
   residualRisk.value = ''
   planError.value = ''
   drawerOpen.value = true
+  savedDraft.value = draftKey()
   void loadMaterials(item)
 }
+
+const savedDraft = ref('')
+function draftKey() { return JSON.stringify([resolutionDraft.value, reviewDraft.value, afterText.value, evidenceIds.value, acceptanceReason.value, residualRisk.value]) }
+async function allowLeave() {
+  if (!drawerOpen.value || savedDraft.value === draftKey()) return true
+  try {
+    await ElMessageBox.confirm('当前整改详情有未保存内容，是否放弃？', '离开整改详情', { confirmButtonText: '放弃修改', cancelButtonText: '继续编辑', type: 'warning' })
+    return true
+  } catch { return false }
+}
+onBeforeRouteUpdate(async (to, from) => {
+  if (to.query.task === from.query.task) return true
+  const allowed = await allowLeave()
+  if (allowed) savedDraft.value = draftKey()
+  return allowed
+})
+onBeforeRouteLeave(allowLeave)
+async function closeDetail(done: () => void) {
+  if (!await allowLeave()) return
+  savedDraft.value = draftKey()
+  await setQuery({ task: undefined })
+  done()
+}
+const missingTask = computed(() => !rectify.loading && !rectify.error && !!route.query.task && !rectify.items.some(item => item.id === route.query.task))
+watch([() => route.query.task, () => rectify.items, () => rectify.loading], () => {
+  if (rectify.loading || rectify.error) return
+  const item = rectify.items.find(item => item.id === route.query.task)
+  if (item) openDetail(item)
+  else { drawerOpen.value = false; activeId.value = '' }
+}, { immediate: true })
 
 async function transition(item: Rectification, payload: Omit<RectificationUpdate, 'version'>) {
   if (changing.value.has(item.id)) return false
@@ -140,6 +186,7 @@ async function transition(item: Rectification, payload: Omit<RectificationUpdate
   try {
     await rectify.update(item.id, { ...payload, version: item.version ?? 1 })
     reviewDraft.value = ''
+    savedDraft.value = draftKey()
     return true
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '状态更新失败，请重试')
@@ -182,6 +229,7 @@ async function reject(item: Rectification) {
     resolutionDraft.value = ''
     afterText.value = ''
     evidenceIds.value = []
+    savedDraft.value = draftKey()
     ElMessage.success('已退回责任人继续整改')
   }
 }
@@ -297,18 +345,28 @@ function snapshotValue(value: unknown): string {
 <template>
   <div class="rectify-page">
     <div class="toolbar">
-      <div class="filters" role="tablist" aria-label="整改状态筛选">
-        <button v-for="item in filters" :key="item" :class="{ active: filter === item }" @click="selectFilter(item)">
+      <div class="filters" role="group" aria-label="整改状态筛选">
+        <button v-for="item in filters" :key="item" :aria-pressed="filter === item" :class="{ active: filter === item }" @click="selectFilter(item)">
           {{ item }}
           <span v-if="filterCount(item) !== null" class="filter-count">{{ filterCount(item) }}</span>
         </button>
       </div>
       <div class="toolbar-right">
-        <el-input v-model="keyword" placeholder="搜索合同、风险、责任人" :prefix-icon="'Search'" clearable @input="page = 1" />
+        <el-input v-model="keyword" aria-label="搜索整改任务" placeholder="搜索合同、风险、责任人" :prefix-icon="'Search'" clearable />
         <span v-if="lastLoadedAt" class="freshness">本次加载 {{ lastLoadedAt }}</span>
         <el-button :icon="'RefreshRight'" :loading="rectify.loading" @click="refresh(true)">刷新</el-button>
       </div>
     </div>
+    <details class="more-conditions">
+      <summary>更多条件 · {{ filter }}<template v-if="ownerFilter || levelFilter || dueFilter"> · 已设置附加条件</template></summary>
+      <div class="condition-grid">
+        <label>任务范围<el-select v-model="filter" aria-label="任务范围"><el-option v-for="item in moreFilters" :key="item" :label="item" :value="item" /></el-select></label>
+        <label>责任人<el-input v-model="ownerFilter" aria-label="责任人筛选" placeholder="输入责任人" clearable /></label>
+        <label>风险等级<el-select v-model="levelFilter" aria-label="风险等级筛选" clearable><el-option label="高风险" value="high" /><el-option label="中风险" value="medium" /><el-option label="低风险" value="low" /></el-select></label>
+        <label>截止日期<el-select v-model="dueFilter" aria-label="截止日期筛选" clearable><el-option label="已逾期" value="overdue" /><el-option label="3 天内到期" value="soon" /></el-select></label>
+      </div>
+    </details>
+    <el-alert v-if="missingTask" title="该整改项不存在或当前账号无权查看" type="warning" :closable="false"><el-button @click="setQuery({ task: undefined })">返回整改列表</el-button></el-alert>
 
     <el-result v-if="rectify.error" icon="error" title="整改任务加载失败" :sub-title="rectify.error">
       <template #extra><el-button type="primary" @click="refresh(true)">重新加载</el-button></template>
@@ -347,7 +405,7 @@ function snapshotValue(value: unknown): string {
       </section>
     </template>
 
-    <el-drawer v-model="drawerOpen" size="min(680px, 100vw)" class="rectify-drawer">
+    <el-drawer v-model="drawerOpen" size="min(680px, 100%)" class="rectify-drawer" :before-close="closeDetail">
       <template #header><div v-if="activeItem" class="drawer-title"><span>{{ activeItem.id }} · {{ activeItem.status }}</span><strong>{{ activeItem.risk }}</strong></div></template>
       <template v-if="activeItem">
         <section class="detail-section source-section">
@@ -414,7 +472,7 @@ function snapshotValue(value: unknown): string {
         </section>
       </template>
       <template #footer><div v-if="activeItem" class="drawer-actions">
-        <el-button @click="drawerOpen = false">关闭</el-button>
+        <el-button @click="closeDetail(() => { drawerOpen = false })">关闭</el-button>
         <el-button v-if="activeItem.status === '待处理' && canExecute(activeItem)" type="primary" :disabled="!planComplete(activeItem)" :loading="changing.has(activeItem.id)" @click="start(activeItem)">开始处理</el-button>
         <el-button v-if="activeItem.status === '处理中' && canExecute(activeItem)" type="primary" :loading="changing.has(activeItem.id) || uploading" @click="submitReview(activeItem)">提交复核</el-button>
         <template v-if="activeItem.status === '待复核' && canReview(activeItem)"><el-button :loading="changing.has(activeItem.id)" @click="reject(activeItem)">退回整改</el-button><el-button type="success" :loading="changing.has(activeItem.id)" @click="approve(activeItem)">通过并闭环</el-button></template>
@@ -428,6 +486,12 @@ function snapshotValue(value: unknown): string {
 </template>
 
 <style scoped>
+.more-conditions { border:1px solid var(--line); background:var(--ink-2); border-radius:var(--r-sm); padding:12px 16px; margin:12px 0 20px; color:var(--ivory-dim); }
+.more-conditions summary { cursor:pointer; font-size:14px; }
+.more-conditions summary:focus-visible { outline:2px solid var(--brass); outline-offset:4px; }
+.condition-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; margin-top:16px; }
+.condition-grid label { display:grid; gap:8px; font-size:13px; min-width:0; }
+@media(max-width:768px) { .condition-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 .rectify-page { min-width: 0; }
 .toolbar { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
 .filters { display: flex; align-items: center; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; background: var(--ink-2); }
@@ -452,7 +516,7 @@ function snapshotValue(value: unknown): string {
 .assignment-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }.assignment-grid div { display: flex; flex-direction: column; gap: 5px; }.assignment-grid span { color: var(--muted); font-size: var(--type-caption); line-height: 1.35; }.assignment-grid strong { color: var(--ivory); font-size: var(--type-body); font-weight: 600; line-height: 1.45; }.time-note { margin: 8px 0 0; font-family: var(--font-data); font-size: var(--type-caption); font-variant-numeric: tabular-nums; line-height: 1.45; color: var(--muted); }.drawer-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .legacy-alert { margin-top: 10px; }
 .detail-section :deep(.el-select__placeholder) { pointer-events: none; }
-.detail-section h3 { margin: 0 0 12px; color: var(--ivory); font-size: 15px; }.detail-section h4 { margin: 16px 0 8px; color: var(--ivory-dim); font-size: 13px; }.section-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }.section-heading h3 { margin: 0; }.detail-copy { color: var(--ivory-dim); font-size: var(--type-label); line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }.assignment-grid { margin-top: 14px; }.clause-comparison blockquote { margin: 10px 0 18px; padding: 12px 14px; border-left: 3px solid var(--brass); background: var(--brass-soft); color: var(--ivory-dim); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.75; }.detail-section :deep(.el-select) { width: 100%; }.material-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 10px; }.material-row { padding: 14px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }.material-row strong { font-size: 14px; color: var(--ivory); }.hash { font-family: var(--font-code); font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }.upload-control { position: relative; padding: 6px 12px; border: 1px solid var(--brass); border-radius: var(--r-sm); color: var(--brass); font-size: 13px; cursor: pointer; }.upload-control input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }.upload-control:focus-within { outline: 2px solid var(--brass); outline-offset: 3px; }.upload-control.disabled { opacity: .6; }.acceptance-submit { margin-top: 12px; }.detail-section details summary { cursor: pointer; color: var(--brass); font-size: 13px; }.event-timeline { list-style: none; padding: 0 0 0 16px; margin: 0; border-left: 2px solid var(--line); }.event-timeline li { position: relative; padding: 0 0 22px 8px; }.event-timeline li::before { content: ''; position: absolute; left: -22px; top: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--brass); }.event-timeline li > strong,.event-timeline li > span { display: block; font-size: 13px; line-height: 1.7; }.event-timeline li > span,.event-timeline li > p { color: var(--muted); font-size: 12px; }.event-timeline dl { margin: 10px 0; font-size: 12px; line-height: 1.7; }.event-timeline dt { color: var(--muted); }.event-timeline dd { margin: 0 0 8px; color: var(--ivory-dim); white-space: pre-wrap; overflow-wrap: anywhere; }.drawer-actions { flex-wrap: wrap; }.filters { min-width: 0; overflow-x: auto; }.filters button { flex-shrink: 0; }
+.detail-section h3 { margin: 0 0 12px; color: var(--ivory); font-size: 15px; }.detail-section h4 { margin: 16px 0 8px; color: var(--ivory-dim); font-size: 13px; }.section-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }.section-heading h3 { margin: 0; }.detail-copy { color: var(--ivory-dim); font-size: var(--type-body); line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }.assignment-grid { margin-top: 14px; }.clause-comparison blockquote { margin: 10px 0 18px; padding: 12px 14px; border-left: 3px solid var(--brass); background: var(--brass-soft); color: var(--ivory-dim); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.75; }.detail-section :deep(.el-select) { width: 100%; }.material-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 10px; }.material-row { padding: 14px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }.material-row strong { font-size: 14px; color: var(--ivory); }.hash { font-family: var(--font-code); font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }.upload-control { position: relative; padding: 6px 12px; border: 1px solid var(--brass); border-radius: var(--r-sm); color: var(--brass); font-size: 13px; cursor: pointer; }.upload-control input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }.upload-control:focus-within { outline: 2px solid var(--brass); outline-offset: 3px; }.upload-control.disabled { opacity: .6; }.acceptance-submit { margin-top: 12px; }.detail-section details summary { cursor: pointer; color: var(--brass); font-size: 13px; }.event-timeline { list-style: none; padding: 0 0 0 16px; margin: 0; border-left: 2px solid var(--line); }.event-timeline li { position: relative; padding: 0 0 22px 8px; }.event-timeline li::before { content: ''; position: absolute; left: -22px; top: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--brass); }.event-timeline li > strong,.event-timeline li > span { display: block; font-size: 13px; line-height: 1.7; }.event-timeline li > span,.event-timeline li > p { color: var(--muted); font-size: 12px; }.event-timeline dl { margin: 10px 0; font-size: 12px; line-height: 1.7; }.event-timeline dt { color: var(--muted); }.event-timeline dd { margin: 0 0 8px; color: var(--ivory-dim); white-space: pre-wrap; overflow-wrap: anywhere; }.drawer-actions { flex-wrap: wrap; }.filters { min-width: 0; overflow-x: auto; }.filters button { flex-shrink: 0; }
 @media (max-width: 1180px) { .toolbar { flex-direction: column; }.toolbar-right { justify-content: space-between; }.attention-strip { grid-template-columns: 1fr 1fr; }.task-row { grid-template-columns: minmax(220px, 1fr) 110px 120px; }.task-action { display: none; } }
 @media (max-width: 720px) { .filters { width: 100%; overflow-x: auto; }.filters button { flex: 0 0 auto; }.toolbar-right { align-items: stretch; flex-direction: column; }.toolbar-right :deep(.el-input) { width: 100%; }.attention-strip { grid-template-columns: 1fr 1fr; }.task-row { grid-template-columns: 1fr 1fr; gap: 12px; }.task-identity { grid-column: 1 / -1; }.task-date { align-items: flex-end; }.assignment-grid { grid-template-columns: 1fr; } }
 </style>

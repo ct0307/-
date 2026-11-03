@@ -6,16 +6,17 @@ export interface NavItem {
   label: string
   icon: string
   roles?: string[] // 限定可见角色；缺省 = 全部
+  group?: string
 }
 
 export const NAV_ITEMS: NavItem[] = [
-  { index: '/dashboard',     name: 'dashboard',     label: '工作台',       icon: 'Odometer' },
+  { index: '/dashboard',     name: 'dashboard',     label: '工作台',       icon: 'Odometer', group: '业务处理' },
   { index: '/audit',         name: 'audit',         label: '合同审查',     icon: 'DocumentChecked' },
   { index: '/collaboration', name: 'collaboration', label: '智能协同审查', icon: 'Connection' },
   { index: '/rectify',       name: 'rectify',       label: '整改跟踪',     icon: 'SetUp' },
   { index: '/reports',       name: 'reports',       label: '多维报表',     icon: 'DataAnalysis' },
-  { index: '/knowledge',     name: 'knowledge',     label: '法规知识库',   icon: 'Collection' },
-  { index: '/rules',         name: 'rules',         label: '规则与模板',   icon: 'Files', roles: ['admin'] },
   { index: '/history',       name: 'history',       label: '审查记录',     icon: 'Clock' },
-  { index: '/admin',         name: 'admin',         label: '权限与审计',   icon: 'Lock', roles: ['admin'] },
+  { index: '/knowledge',     name: 'knowledge',     label: '法规知识库',   icon: 'Collection', group: '知识配置' },
+  { index: '/rules',         name: 'rules',         label: '规则与模板',   icon: 'Files', roles: ['admin'] },
+  { index: '/admin',         name: 'admin',         label: '权限与审计',   icon: 'Lock', roles: ['admin'], group: '系统管理' },
 ]

@@ -85,7 +85,7 @@ test('整改结果必须经复核才能闭环，且移动端无横向溢出', as
   // 切换为另一位法务，避免把责任人提交并自验作为合法流程。
   await page.evaluate(() => { localStorage.setItem('username', 'legal-reviewer'); localStorage.setItem('role', 'legal') })
   await page.reload()
-  await page.getByRole('button', { name: /RC101/ }).click()
+  await expect(page.getByText('RC101 · 待复核')).toBeVisible()
 
   await page.getByLabel('复核意见').fill('修订条款与原风险一致，验收通过。')
   await page.getByRole('button', { name: '通过并闭环' }).click()

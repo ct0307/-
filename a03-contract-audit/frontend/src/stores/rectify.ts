@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import type { RiskOut } from '@/api/types'
+import { riskTitle } from '@/utils/risk-presentation'
 import {
   getRectifications,
   createRectification,
@@ -55,7 +56,7 @@ export const useRectifyStore = defineStore('rectify', () => {
     const requestGeneration = generation
     const item = await createRectification({
       contract,
-      risk: risk.category,
+      risk: riskTitle(risk),
       level: risk.level,
       ...plan,
       status: '待处理',

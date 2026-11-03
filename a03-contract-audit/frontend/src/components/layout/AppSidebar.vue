@@ -91,10 +91,13 @@ watch(mobileOpen, (open) => applyRovingTabindex(open && window.innerWidth <= 768
       router
       class="nav"
     >
-      <el-menu-item v-for="item in menuItems" :key="item.index" :index="item.index">
+      <template v-for="item in menuItems" :key="item.index">
+      <li v-if="item.group && !collapsed" class="nav-group" role="presentation">{{ item.group }}</li>
+      <el-menu-item :index="item.index">
         <el-icon><component :is="item.icon" /></el-icon>
         <template #title>{{ item.label }}</template>
       </el-menu-item>
+      </template>
     </el-menu>
 
     <!-- 底部：折叠按钮 + 状态 + 用户卡片（折叠时只保留折叠按钮） -->
@@ -119,6 +122,7 @@ watch(mobileOpen, (open) => applyRovingTabindex(open && window.innerWidth <= 768
 </template>
 
 <style scoped>
+.nav-group { list-style:none; color:var(--muted); font:500 12px/1.5 var(--sans); padding:16px 20px 6px; }
 .sidebar {
   display: grid;
   grid-template-rows: auto 1fr auto;

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 // 双 Agent 协作全景：展示法务/财务两个 Agent 的职责、协作流程与结果分析。
 // 只展示持久化的真实审查会话；未选择结果时展示空状态。
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch, onScopeDispose } from 'vue'
 import { ElMessage } from 'element-plus'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
+import { getAuditStatus } from '@/api/contract'
+import { workflowExplanation, agentLabel } from '@/utils/workflow-presentation'
 import { useAuditSessionStore } from '@/stores/audit-session'
 import client from '@/api/client'
 import {
@@ -21,17 +23,46 @@ import { decisionMeta } from '@/utils/audit-trace'
 import { finalizeWorkflow, getWorkflow, type WorkflowView } from '@/api/workflow'
 
 const router = useRouter()
+const route = useRoute()
 const session = useAuditSessionStore()
 
 // 零风险也是有效的真实审查结果。
-const isLive = computed(() => session.step >= 2 && session.contractId !== null)
+const restoring = ref(false)
+let restoreEpoch = 0
+let restoreRequest: AbortController | null = null
+let ownsSessionLoad = false
+const isLive = computed(() => !restoring.value && !restoreError.value && session.step >= 2 && session.contractId !== null)
 const restoreError = ref('')
 async function restore() {
+  const epoch = ++restoreEpoch
+  restoreRequest?.abort()
+  if (ownsSessionLoad) session.cancelCompletedAuditLoad()
+  ownsSessionLoad = false
+  const request = new AbortController()
+  restoreRequest = request
+  restoring.value = true
   restoreError.value = ''
-  try { await session.restoreCompletedAudit(); await restoreWorkflow() }
-  catch (error) { restoreError.value = error instanceof Error ? error.message : '审查结果恢复失败' }
+  try {
+    const id = Number(route.query.contractId)
+    if (Number.isInteger(id) && id > 0 && (session.contractId !== id || session.step < 2)) {
+      if (session.busy || session.hasActiveAudit) throw new Error('请先完成当前审查任务，再切换合同')
+      const status = await getAuditStatus(id, undefined, request.signal)
+      if (epoch !== restoreEpoch) return
+      if (!status.job_id || !['done', 'review_required'].includes(status.status)) throw new Error('所选合同尚无完整审查结果，请进入合同审查继续处理')
+      ownsSessionLoad = true
+      await session.loadCompletedAudit(id, String(route.query.filename || `合同 ${id}`), status.job_id)
+    } else {
+      ownsSessionLoad = session.step < 2 && !session.busy && !session.hasActiveAudit
+      await session.restoreCompletedAudit()
+    }
+    if (epoch !== restoreEpoch) return
+    ownsSessionLoad = false
+    await restoreWorkflow()
+  }
+  catch (error) { if (epoch === restoreEpoch) restoreError.value = error instanceof Error ? error.message : '审查结果恢复失败' }
+  finally { if (epoch === restoreEpoch) { restoring.value = false; ownsSessionLoad = false } }
 }
-onMounted(restore)
+onScopeDispose(() => { restoreEpoch++; restoreRequest?.abort(); if (ownsSessionLoad) session.cancelCompletedAuditLoad() })
 
 const workflow = ref<WorkflowView | null>(null)
 const workflowLoading = ref(false)
@@ -53,10 +84,12 @@ const workflowStateLabel = computed(() => {
 })
 async function restoreWorkflow() {
   if (!session.contractId) return
+  const id = session.contractId
+  const epoch = restoreEpoch
   workflowLoading.value = true; workflowError.value = ''
-  try { workflow.value = await getWorkflow(session.contractId) }
-  catch (error) { workflowError.value = error instanceof Error ? error.message : '工作流状态加载失败' }
-  finally { workflowLoading.value = false }
+  try { const result = await getWorkflow(id); if (epoch === restoreEpoch && id === session.contractId) workflow.value = result }
+  catch (error) { if (epoch === restoreEpoch) workflowError.value = error instanceof Error ? error.message : '工作流状态加载失败' }
+  finally { if (epoch === restoreEpoch) workflowLoading.value = false }
 }
 function openFinalReview() {
   if (workflowLoading.value || !workflow.value?.can_finalize || finalizationBlocked.value) return
@@ -198,11 +231,11 @@ const escalating = ref(false)
 async function onTierAction(key: TierKey) {
   if (key === 'yellow') {
     // 逐条核实 → 跳转合同审查页，真实复核抽屉已在那里
-    router.push('/audit')
+    goAudit()
     return
   }
   if (key === 'green') {
-    router.push('/audit')
+    goAudit()
     return
   }
   if (key === 'red') {
@@ -225,12 +258,15 @@ async function onTierAction(key: TierKey) {
 }
 
 function goAudit() {
-  router.push('/audit')
+  const requestedId = Number(route.query.contractId)
+  const id = Number.isInteger(requestedId) && requestedId > 0 ? requestedId : session.contractId
+  router.push({ path: '/audit', query: id ? { contractId: String(id), filename: id === session.contractId ? session.filename : String(route.query.filename || `合同 ${id}`), view: 'results' } : {} })
 }
+watch(() => route.query.contractId, restore, { immediate: true })
 </script>
 
 <template>
-  <div v-loading="session.busy" class="collab-page">
+  <div v-loading="session.busy || restoring" class="collab-page">
     <el-alert v-if="restoreError" :title="restoreError" type="error" :closable="false">
       <el-button @click="restore">重新加载</el-button>
     </el-alert>
@@ -302,9 +338,10 @@ function goAudit() {
       <el-empty v-else-if="workflow?.state === 'not_available'" :description="workflow.message || '当前代次尚无工作流快照，请先完成审查'" />
       <template v-else-if="workflow">
         <p class="status-note">主风险 {{ workflow.groups?.length || 0 }} 项 · 待复核风险 {{ workflow.pending_count || 0 }} 项 · 定向复查 {{ workflow.directed_reviews?.length || 0 }} 项</p>
-        <div v-if="workflow.groups?.length" class="workflow-groups"><span v-for="group in workflow.groups" :key="group.issue_id" class="workflow-group">{{ group.category }} · {{ group.agents.join(' / ') }}</span></div>
+        <p v-if="workflow.state === 'published'" class="status-note">当前合同第 {{ workflow.generation ?? '未知' }} 代人工终审已发布。发布记录保留本次复核范围，不代表所有依据均已核验通过。</p>
+        <div v-if="workflow.groups?.length" class="workflow-groups"><span v-for="group in workflow.groups" :key="group.issue_id" class="workflow-group">{{ group.category }} · {{ group.agents.map(agentLabel).join(' / ') }}</span></div>
         <p v-if="workflow.conflicts?.length" class="status-note"><template v-if="workflow.state === 'published'">已记录 {{ workflow.conflicts.length }} 项冲突的人工裁决；模型复查记录仍保留供追溯。</template><template v-else>仍有 {{ workflow.conflicts.length }} 项冲突需要人工裁决；模型复查不能替代终审。</template></p>
-        <p v-for="conflict in workflow.conflicts" :key="conflict.id" class="status-note">{{ conflict.id }} · {{ conflict.trigger }}：{{ conflict.note }}</p>
+        <p v-for="conflict in workflow.conflicts" :key="conflict.id" class="status-note">{{ conflict.id }} · {{ workflowExplanation(conflict.trigger) }}：{{ workflowExplanation(conflict.note) }}</p>
         <p v-for="review in workflow.directed_reviews" :key="review.check_id" class="status-note">{{ review.check_id }} · {{ review.target_agent === 'legal' ? '法务' : review.target_agent === 'finance' ? '财务' : '人工' }}复查：{{ review.status !== 'reviewed' ? '需人工核验' : review.verdict === 'agree' ? '事实意见一致' : '事实意见不一致' }}</p>
         <el-alert v-if="missingRectifications.length" title="需修改风险尚未关联整改任务，请先补齐" type="warning" :closable="false">
           <ul><li v-for="risk in missingRectifications" :key="risk.risk_id">{{ risk.category }} · 风险 #{{ risk.risk_id }}</li></ul>
@@ -313,7 +350,11 @@ function goAudit() {
         <p v-if="workflow.pending_count" class="status-note">请先逐项完成人工复核，再进行终审发布。</p>
         <el-button v-if="workflow.can_finalize && workflow.state !== 'published'" type="primary" :disabled="workflowLoading || finalizationBlocked" @click="openFinalReview">填写终审并发布</el-button>
         <el-button v-else-if="workflow.state === 'published'" disabled>已完成终审发布</el-button>
-        <p v-if="workflow.budget" class="status-note">调用预算 {{ workflow.budget.calls || 0 }} / {{ workflow.budget.max_calls || 0 }}</p>
+        <details class="workflow-technical"><summary>技术详情与复查记录</summary>
+          <p v-if="workflow.budget" class="status-note">调用预算 {{ workflow.budget.calls || 0 }} / {{ workflow.budget.max_calls || 0 }}</p>
+          <p v-for="conflict in workflow.conflicts" :key="conflict.id" class="status-note">{{ conflict.id }} · {{ conflict.trigger }}：{{ conflict.note }}</p>
+          <p v-for="review in workflow.directed_reviews" :key="review.check_id" class="status-note">{{ review.check_id }} · {{ review.reason_code }} · {{ review.status }}</p>
+        </details>
       </template>
       <el-empty v-else description="当前代次尚无工作流快照，请先完成审查" />
       <el-button :disabled="workflowLoading" @click="restoreWorkflow">刷新工作流</el-button>
@@ -348,9 +389,10 @@ function goAudit() {
             </el-tag>
           </div>
           <div class="cross-body">
-            <p><b>触发条件</b>{{ c.trigger }}</p>
-            <p><b>核对建议</b>{{ c.action }}</p>
-            <p class="cross-note"><b>检查说明</b><span>{{ c.note }}</span></p>
+            <p><b>触发条件</b>{{ workflowExplanation(c.trigger) }}</p>
+            <p><b>核对建议</b>{{ workflowExplanation(c.action) }}</p>
+            <p class="cross-note"><b>检查说明</b><span>{{ workflowExplanation(c.note) }}</span></p>
+            <details v-if="[c.trigger, c.action, c.note].some(value => /\b[A-Z][A-Z0-9_]{3,}\b/.test(value))" class="workflow-technical"><summary>查看原始复查记录</summary><p>{{ c.trigger }} · {{ c.action }} · {{ c.note }}</p></details>
           </div>
         </article>
       </div>
@@ -488,7 +530,7 @@ function goAudit() {
           <el-input id="final-quality-comment" v-model="qualityComment" type="textarea" :rows="3" :maxlength="2000" :disabled="workflowLoading" />
         </el-form-item>
         <el-form-item v-for="conflict in finalReviewSnapshot?.conflicts" :key="conflict.id" :label="`${conflict.id} 裁决意见`" :label-for="`conflict-${conflict.id}`" required>
-          <p class="status-note">{{ conflict.trigger }}：{{ conflict.note }}</p>
+          <p class="status-note">{{ workflowExplanation(conflict.trigger) }}：{{ workflowExplanation(conflict.note) }}</p>
           <el-input :id="`conflict-${conflict.id}`" v-model="conflictComments[conflict.id]" type="textarea" :rows="2" :maxlength="2000" :disabled="workflowLoading" />
         </el-form-item>
         <el-alert v-if="finalReviewError" :title="finalReviewError" type="error" :closable="false" />
@@ -503,6 +545,9 @@ function goAudit() {
 </template>
 
 <style scoped>
+.workflow-technical { margin:16px 0; padding:12px 16px; border:1px solid var(--line); color:var(--ivory-dim); overflow-wrap:anywhere; }
+.workflow-technical summary { cursor:pointer; font-size:14px; color:var(--brass); }
+.workflow-technical summary:focus-visible { outline:2px solid var(--brass); outline-offset:3px; }
 .risk-problem-title { color: var(--ivory); margin: 8px 0; font: 600 15px/1.6 var(--sans); overflow-wrap: anywhere; }
 .collab-page {
   display: flex;
@@ -589,7 +634,7 @@ function goAudit() {
 }
 .agent-stat em {
   display: block;
-  font-size: 11px;
+  font-size: 12px;
   font-style: normal;
   color: var(--muted);
 }
@@ -803,7 +848,7 @@ function goAudit() {
 }
 .ti-conf {
   color: var(--accent);
-  font-size: 11px;
+  font-size: 12px;
 }
 .ti-extra {
   color: var(--seal);
@@ -940,12 +985,12 @@ function goAudit() {
   border-top: 1px dashed var(--line);
 }
 .basis {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   line-height: 1.5;
 }
 .conf {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--accent);
   align-self: flex-end;
 }

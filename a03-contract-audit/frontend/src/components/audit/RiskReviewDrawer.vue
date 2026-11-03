@@ -1,9 +1,11 @@
 <script setup lang="ts">
 // 风险复核抽屉：先展示业务问题和待办，再提供原文、依据与可展开的技术记录。
 // 每次独立解释当前风险；显示记录在关闭/切换风险后清空。
-import { computed, ref, watch, nextTick } from 'vue'
+import { computed, ref, watch, nextTick, onScopeDispose } from 'vue'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import { ChatDotRound, WarningFilled } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { getContractDocument } from '@/api/contract'
 import type { RiskOut } from '@/api/types'
 import { chatWithRisk } from '@/api/chat'
 import { useRiskChat } from '@/composables/useRiskChat'
@@ -17,11 +19,16 @@ import RiskEvidenceStatus from './RiskEvidenceStatus.vue'
 const props = defineProps<{
   modelValue: boolean
   risk: RiskOut | null
+  contractId?: number | null
+  rectificationId?: string
+  rectificationLoading?: boolean
+  rectificationError?: string
 }>()
 const emit = defineEmits<{
   'update:modelValue': [v: boolean]
   confirm: [risk: RiskOut]
   ignore: [risk: RiskOut]
+  retryRectifications: []
 }>()
 
 const visible = computed({
@@ -36,6 +43,47 @@ const levelMeta: Record<string, { label: string; type: 'danger' | 'warning' | 'i
 }
 
 const auth = useAuthStore()
+const router = useRouter()
+const expanded = ref(false)
+const documentText = ref('')
+const documentError = ref('')
+const documentLoading = ref(false)
+const documentPaneRef = ref<HTMLElement | null>(null)
+const documentQuoteRef = ref<HTMLElement | null>(null)
+let documentRequest: AbortController | null = null
+let documentGeneration = 0
+async function loadDocument() {
+  documentRequest?.abort()
+  const generation = ++documentGeneration
+  documentText.value = ''; documentError.value = ''; documentLoading.value = false
+  if (!props.modelValue || !expanded.value) return
+  if (!props.contractId) { documentError.value = '未关联合同，暂时无法读取全文'; return }
+  const id = props.contractId
+  documentRequest = new AbortController()
+  documentLoading.value = true
+  try {
+    const result = await getContractDocument(id, documentRequest.signal)
+    if (generation !== documentGeneration) return
+    if (result.contract_id !== id || typeof result.text !== 'string') throw new Error('全文与当前合同不匹配，请重新加载')
+    documentText.value = result.text
+  } catch (error) {
+    if (generation === documentGeneration) documentError.value = error instanceof Error ? error.message : '合同全文加载失败'
+  } finally { if (generation === documentGeneration) documentLoading.value = false }
+}
+watch(() => [props.modelValue, props.contractId, expanded.value], loadDocument)
+watch(() => props.modelValue, (open) => { if (!open) expanded.value = false })
+onScopeDispose(() => { documentGeneration++; documentRequest?.abort() })
+const documentParts = computed(() => {
+  const quote = props.risk && originalTextLocated(props.risk) ? props.risk.original_text?.trim() : ''
+  const at = quote ? documentText.value.indexOf(quote) : -1
+  return at < 0 ? null : { before: documentText.value.slice(0, at), quote, after: documentText.value.slice(at + quote!.length) }
+})
+watch(documentParts, async () => {
+  await nextTick()
+  const pane = documentPaneRef.value
+  const quote = documentQuoteRef.value
+  if (pane) pane.scrollTop = quote ? Math.max(0, quote.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop - pane.clientHeight * 0.3) : 0
+})
 const readingPerspective = ref<'legal' | 'finance'>(auth.role === 'finance' ? 'finance' : 'legal')
 const guidance = computed(() => props.risk ? riskReviewGuidance(props.risk) : null)
 watch(() => [props.modelValue, props.risk?.id], () => {
@@ -48,6 +96,34 @@ const { messages, userInput, chatLoading, sendMessage: send } = useRiskChat(
   () => ElMessage.error('AI 暂时不可用，请稍后重试'),
 )
 const chatListRef = ref<HTMLElement | null>(null)
+async function allowClose() {
+  if (!userInput.value.trim() && !chatLoading.value) return true
+  try {
+    await ElMessageBox.confirm(chatLoading.value ? 'AI 正在回答，是否离开当前复核？' : '尚有未发送的问题，是否放弃并关闭？', '离开风险复核', { confirmButtonText: '放弃并关闭', cancelButtonText: '继续编辑', type: 'warning' })
+    return true
+  } catch { return false }
+}
+async function beforeClose(done: () => void) { if (await allowClose()) done() }
+onBeforeRouteLeave(() => props.modelValue ? allowClose() : true)
+onBeforeRouteUpdate(async (to, from) => {
+  if (!props.modelValue || (to.query.contractId === from.query.contractId && to.query.jobId === from.query.jobId)) return true
+  if (!await allowClose()) return false
+  emit('update:modelValue', false)
+  return true
+})
+async function reviewAction(action: 'confirm' | 'ignore') {
+  if (!props.risk || !await allowClose()) return
+  userInput.value = ''
+  if (action === 'confirm') emit('confirm', props.risk)
+  else emit('ignore', props.risk)
+}
+async function viewRectification() {
+  if (await allowClose()) {
+    userInput.value = ''
+    emit('update:modelValue', false)
+    await router.push({ path: '/rectify', query: { task: props.rectificationId } })
+  }
+}
 
 // 消息变化后滚动到最新回答。
 watch(() => messages.value.length, scrollToBottom)
@@ -76,8 +152,18 @@ function onEnter(e: KeyboardEvent) {
 </script>
 
 <template>
-  <el-drawer v-model="visible" title="风险复核" size="min(560px, 100vw)" :with-header="true">
+  <el-drawer v-model="visible" title="风险复核" :size="expanded ? 'min(1180px, 100%)' : 'min(560px, 100%)'" :with-header="true" :before-close="beforeClose" class="risk-review-drawer">
+    <template #header="{ titleId, titleClass }"><div class="review-header"><strong :id="titleId" :class="titleClass">风险复核</strong><el-button :aria-label="expanded ? '收起复核工作区' : '展开复核工作区'" @click="expanded = !expanded">{{ expanded ? '收起工作区' : '展开复核' }}</el-button></div></template>
     <template v-if="risk">
+      <div class="review-workspace" :class="{ expanded }">
+      <section v-if="expanded" ref="documentPaneRef" class="document-pane" aria-label="合同原文工作区">
+        <header><h3>合同全文</h3><p class="rd-subtle">{{ documentParts ? '已突出显示与当前风险精确匹配的文本' : '请对照全文人工核对；未匹配的候选文本不作为已定位原文' }}</p></header>
+        <el-skeleton v-if="documentLoading" :rows="10" animated />
+        <el-alert v-else-if="documentError" :title="documentError" type="error" :closable="false"><el-button @click="loadDocument">重新加载全文</el-button></el-alert>
+        <p v-else-if="!documentText.trim()" class="rd-subtle">暂无可读正文，请检查合同解析结果。</p>
+        <div v-else class="document-text"><template v-if="documentParts">{{ documentParts.before }}<mark ref="documentQuoteRef">{{ documentParts.quote }}</mark>{{ documentParts.after }}</template><template v-else>{{ documentText }}</template></div>
+      </section>
+      <div class="review-pane">
       <!-- 风险详情 -->
       <div class="rd-head">
         <el-tag :type="levelMeta[risk.level].type" size="small">{{ levelMeta[risk.level].label }}</el-tag>
@@ -87,8 +173,29 @@ function onEnter(e: KeyboardEvent) {
       <h3 class="rd-problem-title">{{ riskTitle(risk) }}</h3>
       <RiskEvidenceStatus :risk="risk" />
 
-      <section class="rd-block evidence-step business-summary">
+      <section class="rd-block evidence-step">
         <span class="step-index mono">01</span>
+        <div class="step-content">
+          <template v-if="originalTextLocated(risk)">
+            <h4>合同原文（已定位）</h4>
+            <p class="rd-clause annotate">{{ risk.original_text }}</p>
+            <p class="rd-subtle">文本定位通过仅说明能在合同中找到该段，依据与法律判断仍需分别核对。</p>
+          </template>
+          <template v-else>
+            <h4>合同文本待核对</h4>
+            <p class="rd-validation-note">原文定位尚未通过，模型候选不能作为已核验合同原文。</p>
+            <details v-if="risk.original_text?.trim()" :key="`candidate-${risk.id}-${modelValue}`" class="review-details candidate-text">
+              <summary>查看模型候选文本</summary>
+              <p class="rd-subtle">以下为模型提供的待定位候选，请对照合同全文核实。</p>
+              <p class="rd-clause">{{ risk.original_text }}</p>
+            </details>
+            <p v-else class="rd-subtle">暂无候选文本，请对照合同全文核对。</p>
+          </template>
+        </div>
+      </section>
+
+      <section class="rd-block evidence-step business-summary">
+        <span class="step-index mono">02</span>
         <div class="step-content">
           <h4>业务摘要</h4>
           <p class="rd-text">{{ guidance?.summary }}</p>
@@ -106,38 +213,17 @@ function onEnter(e: KeyboardEvent) {
       </section>
 
       <section class="rd-block evidence-step">
-        <span class="step-index mono">02</span>
+        <span class="step-index mono">03</span>
         <div class="step-content">
           <h4>下一步核对</h4>
           <ul class="review-next-steps"><li v-for="step in guidance?.nextSteps" :key="step">{{ step }}</li></ul>
         </div>
       </section>
       <section class="rd-block evidence-step">
-        <span class="step-index mono">03</span>
+        <span class="step-index mono">04</span>
         <div class="step-content">
           <h4>修改建议</h4>
           <p class="rd-text">{{ risk.suggestion || '暂无修改建议，请在核对合同和依据后记录处理意见。' }}</p>
-        </div>
-      </section>
-
-      <section class="rd-block evidence-step">
-        <span class="step-index mono">04</span>
-        <div class="step-content">
-          <template v-if="originalTextLocated(risk)">
-            <h4>合同原文（已定位）</h4>
-            <p class="rd-clause annotate">{{ risk.original_text }}</p>
-            <p class="rd-subtle">文本定位通过仅说明能在合同中找到该段，依据与法律判断仍需分别核对。</p>
-          </template>
-          <template v-else>
-            <h4>合同文本待核对</h4>
-            <p class="rd-validation-note">原文定位尚未通过，模型候选不能作为已核验合同原文。</p>
-            <details v-if="risk.original_text?.trim()" :key="`candidate-${risk.id}-${modelValue}`" class="review-details candidate-text">
-              <summary>查看模型候选文本</summary>
-              <p class="rd-subtle">以下为模型提供的待定位候选，请对照合同全文核实。</p>
-              <p class="rd-clause">{{ risk.original_text }}</p>
-            </details>
-            <p v-else class="rd-subtle">暂无候选文本，请对照合同全文核对。</p>
-          </template>
         </div>
       </section>
 
@@ -237,12 +323,12 @@ function onEnter(e: KeyboardEvent) {
       </section>
 
       <!-- 追问区域 -->
-      <div class="chat-section">
-        <div class="chat-header">
+      <details class="chat-section" :key="`chat-${risk.id}-${modelValue}`">
+        <summary class="chat-header">
           <el-icon><ChatDotRound /></el-icon>
           <span>向 AI 追问</span>
           <span class="chat-hint">每次独立解释当前风险，不记忆前文</span>
-        </div>
+        </summary>
 
         <!-- 消息列表 -->
         <div ref="chatListRef" class="chat-list" :class="{ 'has-messages': messages.length }">
@@ -296,17 +382,42 @@ function onEnter(e: KeyboardEvent) {
             发送
           </el-button>
         </div>
+      </details>
+      </div>
       </div>
     </template>
 
     <template #footer>
-      <el-button @click="risk && emit('ignore', risk)">标记误报</el-button>
-      <el-button type="primary" @click="risk && emit('confirm', risk)">确认并生成整改项</el-button>
+      <p v-if="rectificationError" class="rd-subtle" role="alert">整改关联读取失败，请重试后处理，避免重复建项。</p>
+      <el-button @click="reviewAction('ignore')">标记误报</el-button>
+      <el-button v-if="rectificationError" type="primary" @click="emit('retryRectifications')">重试读取整改关联</el-button>
+      <el-button v-else-if="rectificationId" type="primary" @click="viewRectification">查看整改项</el-button>
+      <el-button v-else type="primary" :loading="rectificationLoading" @click="reviewAction('confirm')">{{ rectificationLoading ? '读取整改关联' : '确认并生成整改项' }}</el-button>
     </template>
   </el-drawer>
 </template>
 
 <style scoped>
+.review-header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.review-workspace.expanded { display:grid; grid-template-columns:minmax(0, 55fr) minmax(0, 45fr); gap:28px; height:100%; }
+.review-pane { min-width:0; }
+.expanded .review-pane { overflow:auto; padding-right:8px; }
+.document-pane { min-width:0; overflow:auto; padding:20px; background:var(--ink-3); border:1px solid var(--line); border-radius:var(--r-sm); }
+.document-pane h3 { margin:0; font:600 18px/1.5 var(--serif); color:var(--ivory); }
+.document-pane header { position:sticky; top:-20px; z-index:1; background:var(--ink-3); margin:-20px -20px 14px; padding:20px 20px 10px; border-bottom:1px solid var(--line); }
+.document-text { white-space:pre-wrap; overflow-wrap:anywhere; font:15px/2 var(--sans); color:var(--ivory); }
+.document-text mark { background:var(--annotation-highlight); color:inherit; }
+.chat-header { cursor:pointer; }
+.chat-header:focus-visible { outline:2px solid var(--brass); outline-offset:3px; }
+@media(max-width:768px) {
+  .review-workspace.expanded { display:grid; grid-template-columns:minmax(0,1fr); height:auto; gap:16px; }
+  .expanded .review-pane { display:contents; }
+  .expanded .rd-head { grid-row:1; margin:0; }
+  .expanded .rd-problem-title { grid-row:2; }
+  .expanded :deep(.evidence-status) { grid-row:3; margin:0; }
+  .expanded .document-pane { grid-row:4; }
+  .document-pane { max-height:40vh; }
+}
 .rd-head {
   display: flex;
   align-items: center;
@@ -327,7 +438,7 @@ function onEnter(e: KeyboardEvent) {
 .rd-confidence {
   margin-left: auto;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 .rd-block {
   margin-bottom: 0;
@@ -358,7 +469,7 @@ function onEnter(e: KeyboardEvent) {
   border-radius: var(--r-sm);
   background: var(--ink-2);
   color: var(--brass);
-  font-size: 10px;
+  font-size: 12px;
 }
 .step-content {
   min-width: 0;
@@ -366,7 +477,7 @@ function onEnter(e: KeyboardEvent) {
 }
 .rd-block h4 {
   margin: 0 0 6px;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--brass);
   font-family: var(--mono);
   letter-spacing: 0;
@@ -405,7 +516,7 @@ function onEnter(e: KeyboardEvent) {
   margin: 0;
   line-height: 1.7;
   color: var(--ivory-dim);
-  font-size: 13px;
+  font-size: 14px;
   overflow-wrap: anywhere;
 }
 .rd-subtle {
@@ -420,7 +531,7 @@ function onEnter(e: KeyboardEvent) {
 .review-next-steps {
   margin: 0;
   padding-left: 18px;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--ivory-dim);
   line-height: 1.8;
 }
@@ -435,7 +546,7 @@ function onEnter(e: KeyboardEvent) {
 .review-details summary {
   cursor: pointer;
   color: var(--brass);
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.6;
 }
 .review-details summary:focus-visible { outline: 2px solid var(--brass); outline-offset: 3px; }
@@ -469,7 +580,7 @@ function onEnter(e: KeyboardEvent) {
 .missing-evidence strong {
   display: block;
   color: var(--ivory);
-  font-size: 13px;
+  font-size: 14px;
 }
 .missing-evidence p {
   margin: 3px 0 0;
@@ -489,12 +600,12 @@ function onEnter(e: KeyboardEvent) {
   align-items: center;
   gap: 6px;
   margin-bottom: 12px;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--brass);
 }
 .chat-hint {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   font-weight: 400;
   margin-left: 4px;
@@ -531,7 +642,7 @@ function onEnter(e: KeyboardEvent) {
 }
 .msg-role {
   flex: none;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   padding: 2px 6px;
   border-radius: var(--r-xs);
@@ -547,7 +658,7 @@ function onEnter(e: KeyboardEvent) {
 }
 .msg-text {
   margin: 0;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.7;
   color: var(--ivory);
   white-space: pre-wrap;
@@ -597,7 +708,7 @@ function onEnter(e: KeyboardEvent) {
   flex-wrap: wrap;
 }
 .rag-tag {
-  font-size: 11px;
+  font-size: 12px;
   background: var(--brass-soft);
   color: var(--brass);
   padding: 2px 8px;
@@ -609,7 +720,7 @@ function onEnter(e: KeyboardEvent) {
   white-space: nowrap;
 }
 .rag-rank {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   flex: none;
 }
