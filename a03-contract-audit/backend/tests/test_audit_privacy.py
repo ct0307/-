@@ -124,3 +124,140 @@ def test_multiline_labels_seed_unlabelled_later_windows(separator):
             return LLMResponse(text=json.dumps({'quote': user}), model='fake')
     result = AuditPrivacyAdapter(Echo(), context=context, elements={'party_a': '演示公司'}).chat('JSON', quote)
     assert json.loads(result.text)['quote'] == quote
+
+
+@pytest.mark.parametrize('quote', [
+    '甲方：应在交付后90日付款并承担全部运输风险。',
+    '乙方：应在收到全款后交付货物。',
+    '甲方：承担付款和运输义务。',
+    '甲方：负责验收并于30日内付款。',
+    '乙方：不得在验收前要求支付尾款。',
+    '甲方：须先付全款。',
+    '甲方：须在验收后30日内付款。',
+    '甲方：须提供完整交付资料。',
+    '甲方：须保密。',
+    '甲方：须对合同内容保密。',
+    '甲方：支付合同总价的30%。',
+    '甲方：有权拒绝不合格货物。',
+    '甲方：在验收后30日内付款。',
+    '甲方：验收合格后30日内支付货款。',
+    '甲方：验收后付款。',
+    '甲方：于2026年12月1日前支付1000元。',
+    '甲方：收到发票后支付合同总价的30%。',
+    '甲方：合同签订后30日内付款。',
+])
+def test_party_duties_are_visible_before_model_call(quote):
+    """责任标签不等于身份字段；直接核对模型实际可见内容。"""
+    class Echo:
+        def chat(self, system, user, **kwargs):
+            assert user == quote
+            assert not contains_sensitive_data(user)
+            return LLMResponse(text=json.dumps({'quote': user}), model='fake')
+
+    assert json.loads(privacy_adapter(Echo()).chat('JSON', quote).text)['quote'] == quote
+
+
+@pytest.mark.parametrize('party,obligation', [
+    ('演示采购公司', '应在验收后30日内支付全部款项'),
+    ('浙江应付科技有限公司', '应在验收后30日内支付全部款项'),
+    ('支付科技有限公司', '须先付全款'),
+    ('演示采购公司', '负责验收并承担运输风险'),
+    ('张测试', '应在验收后30日内支付全部款项'),
+    ('须弥科技有限公司', '应在验收后30日内支付全部款项'),
+    ('无权科技有限公司', '应在验收后30日内支付全部款项'),
+    ('在水一方科技有限公司', '应在验收后30日内支付全部款项'),
+    ('北京自由科技有限公司', '应在验收后30日内支付全部款项'),
+    ('浙江向阳科技有限公司', '应在验收后30日内支付全部款项'),
+    ('和与科技有限公司', '应在验收后30日内支付全部款项'),
+    ('于晓明', '应在验收后30日内支付全部款项'),
+    ('向阳', '应在验收后30日内支付全部款项'),
+    ('须建明', '应在验收后30日内支付全部款项'),
+])
+def test_identity_is_masked_while_following_duties_remain_visible(party, obligation):
+    quote = f'甲方：{party}{obligation}。{party}承担相应责任。'
+
+    class Echo:
+        def chat(self, system, user, **kwargs):
+            assert party not in user
+            assert party.removesuffix('有限公司').removesuffix('公司') not in user
+            assert obligation in user
+            assert not contains_sensitive_data(user)
+            return LLMResponse(text=json.dumps({'quote': user}), model='fake')
+
+    result = privacy_adapter(Echo()).chat('JSON', quote)
+    assert json.loads(result.text)['quote'] == quote
+
+
+@pytest.mark.parametrize('party', ['应在交付后90日付款', '演示采购公司应在验收后30日内付款'])
+def test_misparsed_party_element_cannot_hide_the_whole_obligation(party):
+    from app.services.audit.privacy import AuditPrivacyAdapter
+    quote = f'甲方：{party}。'
+
+    class Echo:
+        def chat(self, system, user, **kwargs):
+            assert '付款' in user
+            assert '演示采购公司' not in user
+            assert not contains_sensitive_data(user)
+            return LLMResponse(text=json.dumps({'quote': user}), model='fake')
+
+    response = AuditPrivacyAdapter(Echo(), context=quote, elements={'party_a': party}).chat('JSON', quote)
+    assert json.loads(response.text)['quote'] == quote
+
+
+def test_conditional_duty_preserves_its_prefix_while_known_counterparty_is_masked():
+    from app.services.audit.privacy import AuditPrivacyAdapter
+    quote = '甲方：应向演示供货公司支付货款。'
+
+    class Echo:
+        def chat(self, system, user, **kwargs):
+            assert '应向' in user and '支付货款' in user
+            assert '演示供货公司' not in user
+            assert not contains_sensitive_data(user)
+            return LLMResponse(text=json.dumps({'quote': user}), model='fake')
+
+    adapter = AuditPrivacyAdapter(Echo(), context='乙方：演示供货公司\n' + quote)
+    assert json.loads(adapter.chat('JSON', quote).text)['quote'] == quote
+
+
+@pytest.mark.parametrize('company', ['北京自由科技有限公司', '浙江向阳科技有限公司', '和与科技有限公司'])
+@pytest.mark.parametrize('prefix', ['应向', '应在验收后30日内向', '在验收后30日内向'])
+def test_duty_reference_never_exposes_the_identifying_company_prefix(company, prefix):
+    quote = f'甲方：{prefix}{company}支付货款。'
+
+    class Echo:
+        def chat(self, system, user, **kwargs):
+            assert prefix in user and '支付货款' in user
+            assert company.removesuffix('有限公司') not in user
+            assert company.removesuffix('科技有限公司') not in user
+            assert not contains_sensitive_data(user)
+            return LLMResponse(text=json.dumps({'quote': user}), model='fake')
+
+    assert json.loads(privacy_adapter(Echo()).chat('JSON', quote).text)['quote'] == quote
+
+
+def test_external_adapter_guard_accepts_preserved_duties_and_receives_no_identity(monkeypatch):
+    from app.services.audit.privacy import AuditPrivacyAdapter
+    from app.llm.adapters import openai_compatible
+    import httpx
+
+    monkeypatch.setattr(openai_compatible.settings, 'MODEL_PROCESSING_MODE', 'external_model')
+    monkeypatch.setattr(openai_compatible.settings, 'MODEL_EXTERNAL_ALLOWED_BASE_URLS', ['https://approved.example/v1'])
+    quote = '甲方：演示采购公司应在验收后30日内付款。乙方：应在收到全款后交付货物。'
+    calls = []
+
+    def capture_post(url, **kwargs):
+        payload = kwargs['json']
+        user = payload['messages'][1]['content']
+        calls.append(user)
+        assert '演示采购公司' not in user
+        assert '应在验收后30日内付款' in user
+        assert '应在收到全款后交付货物' in user
+        return httpx.Response(200, request=httpx.Request('POST', url), json={
+            'model': 'fake', 'choices': [{'message': {'content': json.dumps({'quote': user})}}],
+        })
+
+    monkeypatch.setattr(openai_compatible.httpx, 'post', capture_post)
+    adapter = AuditPrivacyAdapter(openai_compatible.OpenAICompatibleAdapter(base_url='https://approved.example/v1'), context=quote)
+    response = adapter.chat('JSON', quote)
+    assert len(calls) == 1
+    assert json.loads(response.text)['quote'] == quote
