@@ -261,6 +261,7 @@ test('提交后收件箱持续同步至已审查，无需刷新', async ({page})
     {name:'采购合同.txt',mimeType:'text/plain',buffer:Buffer.from('采购服务器设备')},
   ])
   await page.getByRole('button',{name:'审查全部 1 份就绪合同'}).click()
+  await page.getByRole('tab', { name: /^待审合同/ }).click()
   await expect(page.getByRole('table',{name:'待审合同队列'})).toContainText('已审查', {timeout:6000})
 })
 
@@ -329,7 +330,7 @@ test('uploads mixed contracts, confirms one exception and audits ready items', a
 
   await page.getByRole('button', { name: '查看 采购合同.txt 的审查结果' }).click()
   await expect(page).toHaveURL(/\/audit/)
-  await expect(page.getByText('当前查看')).toBeVisible()
+  await expect(page.getByText('当前合同 · 机器处理完成', { exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: '采购合同.txt' })).toBeVisible()
   await expect(page.getByText('付款条款', { exact: true })).toBeVisible()
   await expect(page.getByText('进入复核', { exact: true })).toBeVisible()

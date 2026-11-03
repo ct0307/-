@@ -157,6 +157,7 @@ test('keeps import and audit progress when navigating away and back', async ({ p
 
   await openAudit(page, '/audit?import=42&batch=77')
   await expect(page.getByText('批次 #77', { exact: true })).toBeVisible()
+  await page.getByRole('tab', { name: /^待审合同/ }).click()
   await expect(page.getByText('可靠性测试合同.pdf', { exact: true })).toBeVisible()
 
   await page.getByRole('menuitem', { name: '工作台' }).click()
@@ -165,6 +166,7 @@ test('keeps import and audit progress when navigating away and back', async ({ p
   await expect(page).toHaveURL(/\/audit$/)
 
   await expect(page.getByText('批次 #77', { exact: true })).toBeVisible()
+  await page.getByRole('tab', { name: /^待审合同/ }).click()
   await expect(page.getByText('可靠性测试合同.pdf', { exact: true })).toBeVisible()
   expect(importGetCalls).toBeGreaterThanOrEqual(2)
   expect(batchGetCalls).toBeGreaterThanOrEqual(2)
@@ -353,7 +355,7 @@ function isLookup(path: string) {
 }
 
 for (const width of [375, 1280]) {
-test(`提交后定位结果，结果紧接审查操作且轮询不抢焦点 ${width}px`, async ({ page }) => {
+test(`提交后切到结果页且轮询不抢焦点 ${width}px`, async ({ page }) => {
   const imported = importBatch('ready')
   imported.items = Array.from({ length: 16 }, (_, i) => importItem('ready', { id: i + 1, filename: `反馈测试合同${i + 1}.pdf` }))
   imported.total = imported.ready = 16
@@ -371,7 +373,8 @@ test(`提交后定位结果，结果紧接审查操作且轮询不抢焦点 ${wi
   const results = page.getByRole('region', { name: '智能审查结果', exact: true })
   await expect(results).toBeFocused()
   await expect(page.locator('.onboard')).toHaveCount(0)
-  expect(await results.evaluate(el => el.previousElementSibling?.querySelector('.contract-inbox') !== null)).toBe(true)
+  await expect(page.getByRole('tab', { name: '审查结果' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('.contract-inbox')).not.toBeVisible()
   await expect(results.locator('.batch-result-head')).toBeInViewport()
   await expect(results.locator('.batch-result-item-progress-row')).toBeInViewport()
   await page.getByRole('button', { name: '返回审查设置', exact: true }).click()

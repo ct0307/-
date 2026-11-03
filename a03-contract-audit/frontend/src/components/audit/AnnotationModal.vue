@@ -5,6 +5,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { getContractDocument, parseContract } from '@/api/contract'
 import type { ContractDocument, RiskOut } from '@/api/types'
 import { useAuditSessionStore } from '@/stores/audit-session'
+import { riskTitle } from '@/utils/risk-presentation'
 
 const props = defineProps<{ modelValue: boolean; risks: RiskOut[]; filename: string; contractId: number | null; allowParse?: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [v: boolean] }>()
@@ -187,7 +188,7 @@ async function nextMatch() {
           <button type="button" class="ann-locate" :aria-label="`定位风险：${r.category}`" :aria-pressed="selectedId === r.id" @click="scrollToRisk(r.id)">
             <span class="ann-item-head">
             <el-tag :type="levelMeta[r.level].type" size="small">{{ levelMeta[r.level].label }}</el-tag>
-            <b>{{ r.category }}</b>
+            <b>{{ riskTitle(r) }}</b>
             </span>
             <span class="risk-quote">{{ r.original_text || '该风险缺少引用原文，请人工核对。' }}</span>
           </button>

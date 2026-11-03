@@ -11,6 +11,8 @@ import { isEvidenceVerified, relationEvidenceMeta, riskEvidenceMeta, validationM
 import { applicabilityMeta, ruleStatusMeta } from '@/utils/audit-trace'
 import { useAuthStore } from '@/stores/auth'
 import { originalTextLocated, riskReviewGuidance } from '@/utils/professional-review'
+import { riskTitle } from '@/utils/risk-presentation'
+import RiskEvidenceStatus from './RiskEvidenceStatus.vue'
 
 const props = defineProps<{
   modelValue: boolean
@@ -82,6 +84,8 @@ function onEnter(e: KeyboardEvent) {
         <span class="rd-cat">{{ risk.category }}</span>
         <span class="rd-confidence mono">{{ riskEvidenceMeta(risk).label }}</span>
       </div>
+      <h3 class="rd-problem-title">{{ riskTitle(risk) }}</h3>
+      <RiskEvidenceStatus :risk="risk" />
 
       <section class="rd-block evidence-step business-summary">
         <span class="step-index mono">01</span>
@@ -311,6 +315,7 @@ function onEnter(e: KeyboardEvent) {
   padding-bottom: 14px;
   border-bottom: 1px solid var(--line);
 }
+.rd-problem-title { margin: 0; color: var(--ivory); font: 600 18px/1.5 var(--sans); overflow-wrap: anywhere; }
 .rd-cat {
   font-family: var(--sans);
   font-weight: 600;

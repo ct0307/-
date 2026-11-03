@@ -21,6 +21,7 @@ import ContractInbox from '@/components/audit/ContractInbox.vue'
 import SignDateConfirmation from '@/components/audit/SignDateConfirmation.vue'
 import HandoffQueue from '@/components/audit/HandoffQueue.vue'
 import RiskReviewDrawer from '@/components/audit/RiskReviewDrawer.vue'
+import RiskEvidenceStatus from '@/components/audit/RiskEvidenceStatus.vue'
 import RectificationPlanDialog from '@/components/rectify/RectificationPlanDialog.vue'
 import type { RectificationPlan } from '@/mock/rectify'
 import AnnotationModal from '@/components/audit/AnnotationModal.vue'
@@ -30,7 +31,8 @@ import {
   type AuditUiState,
 } from '@/utils/audit-progress'
 import { formatOcrConfidence, reviewStatusLabel } from '@/utils/ocr-quality'
-import { riskEvidenceMeta, isEvidenceVerified } from '@/utils/risk-evidence'
+import { isEvidenceVerified } from '@/utils/risk-evidence'
+import { riskTitle } from '@/utils/risk-presentation'
 import { batchTimingSummary, reviewReasonSummary } from '@/utils/professional-review'
 
 const session = useAuditSessionStore()
@@ -42,6 +44,7 @@ const auditSetup = ref<HTMLElement | null>(null)
 const auditResults = ref<HTMLElement | null>(null)
 
 async function focusAuditSection(target: 'setup' | 'results') {
+  await selectWorkspace(target === 'setup' ? 'inbox' : 'results', false)
   await nextTick()
   const element = target === 'setup' ? auditSetup.value : auditResults.value
   element?.focus({ preventScroll: true })
@@ -53,6 +56,38 @@ async function focusAuditSection(target: 'setup' | 'results') {
 const inbox = useImportInboxStore()
 const route = useRoute()
 const router = useRouter()
+
+type WorkspaceView = 'inbox' | 'results' | 'handoff'
+const workspaceTabs = [
+  { key: 'inbox', label: '待审合同' },
+  { key: 'results', label: '审查结果' },
+  { key: 'handoff', label: '交接记录' },
+] as const
+const workspaceView = computed<WorkspaceView>(() => {
+  const explicit = route.query.view
+  if (explicit === 'inbox' || explicit === 'results' || explicit === 'handoff') return explicit
+  if (route.query.contractId || route.query.batch) return 'results'
+  if (route.query.import) return 'inbox'
+  return session.step >= 2 || session.hasActiveAudit || batchStore.batch ? 'results' : 'inbox'
+})
+async function selectWorkspace(view: WorkspaceView, focusTab = true) {
+  if (route.query.view !== view) await router.replace({ query: { ...route.query, view } })
+  if (focusTab) {
+    await nextTick()
+    document.getElementById(`audit-tab-${view}`)?.focus({ preventScroll: true })
+  }
+}
+function navigateWorkspace(event: KeyboardEvent, index: number) {
+  let next = index
+  if (event.key === 'ArrowRight') next = (index + 1) % workspaceTabs.length
+  else if (event.key === 'ArrowLeft') next = (index + workspaceTabs.length - 1) % workspaceTabs.length
+  else if (event.key === 'Home') next = 0
+  else if (event.key === 'End') next = workspaceTabs.length - 1
+  else return
+  event.preventDefault()
+  void selectWorkspace(workspaceTabs[next]!.key)
+}
+const unresolvedEvidenceCount = computed(() => session.risks.filter(risk => !isEvidenceVerified(risk)).length)
 
 function isPollingCancellation(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false
@@ -257,6 +292,7 @@ async function reviewHandoff(row: Handoff) {
       await session.runAudit(row.contract_type, dimensions.value.filter(item => item.on).map(item => item.key))
     }
     ElMessage.success('已打开交接合同的审查结果')
+    await selectWorkspace('results', false)
     await nextTick()
     document.querySelector<HTMLElement>('[data-audit-detail]')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   } catch (error) {
@@ -450,6 +486,12 @@ const planSaving = ref(false)
 const planError = ref('')
 const planInitial = ref<Partial<RectificationPlan>>({})
 const dateRefreshKey = ref(0)
+const contractDetailsOpen = ref(false)
+const signDateState = ref<SignDateState | null>(null)
+function onSignDateLoaded(value: SignDateState) {
+  reAuditType.value = value.contract_type
+  signDateState.value = value
+}
 const reAuditType = ref('')
 function openReview(risk: RiskOut) {
   if (session.resultStale) return
@@ -458,9 +500,11 @@ function openReview(risk: RiskOut) {
 }
 
 function applyConfirmedDate(value: SignDateState) {
+  signDateState.value = value
   reAuditType.value = value.contract_type
   if (!value.audit_invalidated) return
   session.resultStale = true
+  contractDetailsOpen.value = true
   session.requiresReview = true
   session.reviewReason = '此审查基于旧的签订日期或未确认时点，请重新运行审查。'
   drawerOpen.value = false
@@ -564,6 +608,20 @@ const onboardSteps = [
 
 <template>
   <div class="audit-page">
+    <div class="workspace-toolbar">
+      <div class="workspace-tabs" role="tablist" aria-label="合同审查工作区">
+        <button v-for="(tab, index) in workspaceTabs" :id="`audit-tab-${tab.key}`" :key="tab.key"
+          type="button" role="tab" :aria-controls="`audit-panel-${tab.key}`"
+          :aria-selected="workspaceView === tab.key" :tabindex="workspaceView === tab.key ? 0 : -1"
+          :class="{ active: workspaceView === tab.key }" @click="selectWorkspace(tab.key)" @keydown="navigateWorkspace($event, index)">
+          {{ tab.label }}
+          <span v-if="tab.key === 'inbox' && inbox.batch?.items.length" class="workspace-count">{{ inbox.batch.items.length }}</span>
+        </button>
+      </div>
+      <el-button v-if="workspaceView !== 'inbox'" @click="selectWorkspace('inbox')">添加合同</el-button>
+    </div>
+    <!-- v-show 保留导入队列、确认草稿与轮询状态，切页签不销毁业务组件。 -->
+    <div v-show="workspaceView === 'inbox'" id="audit-panel-inbox" role="tabpanel" aria-labelledby="audit-tab-inbox">
     <section ref="auditSetup" class="audit-setup" tabindex="-1" aria-label="审查设置">
       <ContractInbox
         :items="inbox.batch?.items ?? []"
@@ -586,8 +644,17 @@ const onboardSteps = [
         @audit-ready="auditReadyItems"
       />
     </section>
+    </div>
 
     <!-- 既有单份审查结果继续保留，历史会话恢复后仍可复核和生成整改。 -->
+    <div v-show="workspaceView === 'results'" id="audit-panel-results" role="tabpanel" aria-labelledby="audit-tab-results">
+    <section v-if="selectedContext" class="selected-context" role="region" aria-label="所选合同">
+      <div><strong>{{ selectedContext.filename }}</strong><p role="status">{{ selectedContext.message }}</p></div>
+      <div class="selected-actions">
+        <router-link v-if="selectedContext.message.startsWith('状态读取失败')" to="/history">前往审查记录重试</router-link>
+        <el-button v-if="['legal', 'finance', 'admin'].includes(auth.role)" @click="annotationOpen = true">查看所选合同原文</el-button>
+      </div>
+    </section>
     <section ref="auditResults" class="right-stack" tabindex="-1" aria-label="智能审查结果">
       <el-card shadow="never" class="result-panel">
         <template #header>
@@ -700,7 +767,12 @@ const onboardSteps = [
           </div>
         </section>
         <!-- 3 步引导：未上传 / 已上传未审查时显示，代替纯文字空状态 -->
-        <div v-if="session.step < 2 && !batchStore.batch" class="onboard">
+        <div v-if="session.step < 2 && !batchStore.batch && !selectedContext" class="workspace-empty">
+          <h2>暂无审查结果</h2>
+          <p>添加合同并完成审查后，在这里核对风险、原文和依据。</p>
+          <el-button type="primary" @click="selectWorkspace('inbox')">添加合同开始审查</el-button>
+        </div>
+        <div v-if="session.step < 2 && !batchStore.batch && !selectedContext" class="onboard">
           <div
             v-for="(step, i) in onboardSteps"
             :key="step.num"
@@ -719,12 +791,14 @@ const onboardSteps = [
         <template v-if="session.step >= 2">
           <div class="result-head" data-audit-detail>
             <div>
-              <span class="eyebrow mono">当前查看</span>
+              <span class="eyebrow mono">当前合同 · {{ session.resultStale ? '结果已失效' : session.requiresReview ? '需人工复核' : '机器处理完成' }}</span>
               <h2>{{ session.filename }}</h2>
             </div>
             <el-button v-if="['legal', 'finance', 'admin'].includes(auth.role)" :icon="'Document'" @click="annotationOpen = true">查看合同原文与批注</el-button>
           </div>
 
+          <details class="contract-details" :open="contractDetailsOpen" @toggle="contractDetailsOpen = ($event.target as HTMLDetailsElement).open">
+          <summary>合同信息与签订日期 <span>{{ signDateState?.contract_id === session.contractId ? signDateState.confirmed ? `已确认 ${signDateState.sign_date}` : '签订日期未确认 · 法规适用时点未知' : '核对法规适用时点' }}</span></summary>
           <SignDateConfirmation
             v-if="session.contractId"
             :key="session.contractId"
@@ -732,7 +806,7 @@ const onboardSteps = [
             :disabled="session.busy || session.hasActiveAudit"
             :can-edit="['legal', 'finance', 'admin'].includes(auth.role)"
             :refresh-key="dateRefreshKey"
-            @loaded="value => reAuditType = value.contract_type"
+            @loaded="onSignDateLoaded"
             @confirmed="applyConfirmedDate"
           />
           <div v-if="session.resultStale && ['legal', 'finance', 'admin'].includes(auth.role)" class="date-rerun">
@@ -741,13 +815,14 @@ const onboardSteps = [
             </el-select>
             <el-button type="primary" :loading="session.busy" :disabled="!reAuditType" @click="rerunAfterDateChange">按确认日期重新审查</el-button>
           </div>
+          </details>
 
           <div v-if="session.requiresReview" class="ocr-review-alert" role="alert">
             <el-icon><WarningFilled /></el-icon>
             <div>
               <strong>审查结果需人工复核</strong>
               <p>
-                {{ session.reviewReason || '请核对解析质量、风险依据及适用条件' }}
+                {{ reviewReasonSummary(session.reviewReason || '请核对解析质量、风险依据及适用条件', 80) }}
                 <span v-if="session.ocrConfidence != null"> · OCR 置信度 {{ formatOcrConfidence(session.ocrConfidence) }}</span>
               </p>
             </div>
@@ -755,21 +830,21 @@ const onboardSteps = [
 
           <div class="result-kpis">
             <div class="kpi-mini">
-              <span>审查状态</span>
-              <strong class="mono">{{ session.resultStale ? '历史结果已失效' : session.requiresReview ? '待人工复核' : '机器处理完成' }}</strong>
+              <span>尚未处理的风险</span>
+              <strong class="mono">{{ session.reviewingCount }}<small> 条</small></strong>
             </div>
             <div class="kpi-mini">
               <span>风险数量</span><strong class="mono">{{ session.riskCount }}</strong>
             </div>
             <div class="kpi-mini">
-              <span>待复核</span><strong class="mono">{{ session.reviewingCount }}</strong>
+              <span>依据尚未核验</span><strong class="mono">{{ unresolvedEvidenceCount }}<small> 条</small></strong>
             </div>
             <div class="kpi-mini">
               <span>高风险</span><strong class="mono seal-num">{{ session.levelCounts.high }}</strong>
             </div>
           </div>
 
-          <div class="result-two-col" :class="{ 'single-col': !session.elements }">
+          <div class="result-two-col single-col">
             <section class="result-col">
               <div class="col-head"><h2>风险清单</h2><el-tag type="danger" size="small">{{ session.riskCount }} 条</el-tag></div>
               <div class="risk-list">
@@ -797,16 +872,11 @@ const onboardSteps = [
                   <div class="risk-head">
                     <el-tag :type="levelMeta[r.level].type" size="small">{{ levelMeta[r.level].label }}风险</el-tag>
                     <span class="risk-cat">{{ r.category }}</span>
+                    <span class="risk-source">{{ r.agent === 'legal' ? '法务' : r.agent === 'finance' ? '财务' : '规则' }} · R{{ r.id }}</span>
                     <el-tag size="small" effect="plain" class="status-tag">{{ statusLabel[r.review_status] }}</el-tag>
                   </div>
-                  <p class="risk-line">{{ reviewReasonSummary(r.risk_reason || r.suggestion) }}</p>
-                  <div class="risk-evidence" :class="{ 'is-missing': !isEvidenceVerified(r) }">
-                    <span class="evidence-dot" />
-                    <span>
-                      {{ riskEvidenceMeta(r).label }}
-                      <template v-if="r.rag_sources?.length">· {{ r.rag_sources.length }} 条来源</template>
-                    </span>
-                  </div>
+                  <h3 class="risk-title" :title="riskTitle(r)">{{ riskTitle(r) }}</h3>
+                  <RiskEvidenceStatus :risk="r" compact />
                   <span class="review-cta">
                     {{ _DONE_STATUS.has(r.review_status) ? '查看详情' : '进入复核' }}
                     <el-icon><ArrowRight /></el-icon>
@@ -814,8 +884,8 @@ const onboardSteps = [
                 </article>
               </div>
             </section>
-            <section v-if="session.elements" class="result-col">
-              <div class="col-head"><h2>合同关键要素</h2></div>
+            <details v-if="session.elements" class="contract-elements">
+              <summary>查看合同关键要素</summary>
               <dl class="metadata-list">
                 <template v-for="(label, key) in elementLabels" :key="key">
                   <dt>{{ label }}</dt>
@@ -823,17 +893,16 @@ const onboardSteps = [
                   <dd v-else class="warn">未检出</dd>
                 </template>
               </dl>
-            </section>
+            </details>
           </div>
         </template>
       </el-card>
     </section>
+    </div>
 
-    <section v-if="selectedContext" class="selected-context" role="region" aria-label="所选合同">
-      <div><strong>{{ selectedContext.filename }}</strong><p>{{ selectedContext.message }}</p></div>
-      <el-button v-if="['legal', 'finance', 'admin'].includes(auth.role)" @click="annotationOpen = true">查看所选合同原文</el-button>
-    </section>
-    <HandoffQueue @review="reviewHandoff" />
+    <div v-show="workspaceView === 'handoff'" id="audit-panel-handoff" role="tabpanel" aria-labelledby="audit-tab-handoff">
+      <HandoffQueue @review="reviewHandoff" />
+    </div>
 
     <el-alert v-if="planRisk && !planOpen" type="warning" :closable="false" title="风险已确认，整改任务尚未生成。"><el-button link type="primary" @click="planOpen = true">继续填写整改计划</el-button></el-alert>
     <RectificationPlanDialog v-model="planOpen" :risk-id="planRisk?.id ?? null" :initial="planInitial" :saving="planSaving" :error="planError" confirmed @save="createPlan" />
@@ -849,6 +918,34 @@ const onboardSteps = [
 </template>
 
 <style scoped>
+.workspace-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.workspace-tabs { display: flex; gap: 4px; padding: 4px; min-width: 0; background: var(--ink-3); border: 1px solid var(--line); border-radius: var(--r-md); }
+.workspace-tabs button { display: flex; align-items: center; justify-content: center; gap: 7px; border: 0; border-radius: var(--r-sm); padding: 10px 18px; background: transparent; color: var(--ivory-dim); font: 500 14px/1.4 var(--sans); cursor: pointer; }
+.workspace-tabs button.active { color: var(--brass); background: var(--ink-2); box-shadow: var(--shadow-sm); font-weight: 700; }
+.workspace-tabs button:hover { color: var(--brass); background: var(--brass-hover-soft); }
+.workspace-tabs button:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+.workspace-count { font: 12px var(--mono); }
+.workspace-empty { padding: 32px 16px 8px; text-align: center; }
+.workspace-empty h2 { font: 600 20px var(--sans); color: var(--ivory); }
+.workspace-empty p { color: var(--ivory-dim); line-height: 1.7; }
+.selected-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.selected-actions a { color: var(--brass); text-decoration: underline; text-underline-offset: 3px; }
+.contract-details { margin: 0 0 12px; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+.contract-details summary, .contract-elements summary { cursor: pointer; color: var(--ivory-dim); font-size: 13px; line-height: 1.7; }
+.contract-details summary span { margin-left: 12px; color: var(--ivory-dim); }
+.contract-details summary:focus-visible, .contract-elements summary:focus-visible { outline: 2px solid var(--brass); outline-offset: 3px; }
+.contract-elements { border-top: 1px solid var(--line); padding-top: 14px; }
+.contract-elements .metadata-list { margin-top: 12px; }
+.risk-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; margin: 8px 0; color: var(--ivory); font: 600 16px/1.6 var(--sans); }
+.risk-source { color: var(--ivory-dim); font-size: 12px; }
+.kpi-mini strong small { font: 400 12px var(--sans); color: var(--ivory-dim); }
+@media (max-width: 640px) {
+  .workspace-toolbar { gap: 8px; flex-wrap: wrap; }
+  .workspace-tabs { flex: 1; }
+  .workspace-tabs button { flex: 1; padding: 9px 10px; white-space: nowrap; font-size: 13px; }
+  .workspace-toolbar > .el-button { font-size: 12px; padding: 8px; }
+  .contract-details summary span { display: block; margin-left: 0; font-size: 12px; }
+}
 .date-rerun { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
 .date-rerun .el-select { width: 220px; max-width: 100%; }
 .selected-context { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; padding: 16px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--ink-2); }
@@ -1357,9 +1454,8 @@ const onboardSteps = [
   font-size: 16px;
   opacity: 0.5;
 }
-/* 已复核（confirmed/ignored）的风险卡片：透明度降低，视觉退后 */
+/* 已处理风险以背景区分，文字保持可读。 */
 .risk-card.reviewed {
-  opacity: 0.5;
   background: var(--ink-3);
 }
 /* 命中用户关注维度的卡片：左侧加亮铜色竖线强调 */
@@ -1402,18 +1498,19 @@ const onboardSteps = [
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
   margin-bottom: 6px;
 }
 .risk-cat {
-  font-weight: 600;
-  color: var(--ivory);
+  font-size: 12px;
+  color: var(--ivory-dim);
 }
 .status-tag {
   margin-left: auto;
 }
 .risk-line {
   margin: 0;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--ivory-dim);
   line-height: 1.6;
 }

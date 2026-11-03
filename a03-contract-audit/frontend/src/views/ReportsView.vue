@@ -10,6 +10,8 @@ import DeptBar from '@/components/charts/DeptBar.vue'
 import TopRiskBar from '@/components/charts/TopRiskBar.vue'
 import { applicabilityMeta, decisionMeta, ruleStatusMeta } from '@/utils/audit-trace'
 import { riskEvidenceMeta, validationModeLabel } from '@/utils/risk-evidence'
+import RiskEvidenceStatus from '@/components/audit/RiskEvidenceStatus.vue'
+import { riskTitle } from '@/utils/risk-presentation'
 
 const router = useRouter()
 const session = useAuditSessionStore()
@@ -310,7 +312,9 @@ onBeforeUnmount(() => {
     <el-drawer v-model="drawerOpen" title="风险证据链" size="min(720px, 100vw)">
       <el-empty v-if="!evidenceRows.length" description="当前范围暂无风险证据" />
       <article v-for="risk in evidenceRows" :key="risk.id" class="risk-evidence">
-        <div class="section-heading"><h3>R{{ risk.id }} · {{ risk.category }}</h3><el-tag :type="risk.level === 'high' ? 'danger' : 'warning'">{{ levelNames[risk.level] || risk.level }}</el-tag></div>
+        <div class="section-heading"><h3>R{{ risk.id }} · {{ riskTitle(risk) }}</h3><el-tag :type="risk.level === 'high' ? 'danger' : 'warning'">{{ levelNames[risk.level] || risk.level }}</el-tag></div>
+        <p class="muted">{{ risk.category }}</p>
+        <RiskEvidenceStatus :risk="risk" />
         <p class="muted">{{ risk.filename }} · {{ risk.agent === 'finance' ? '财务会计' : risk.agent === 'legal' ? '法务专家' : '规则校验' }}</p>
         <p>{{ location(risk) }}</p><blockquote>{{ risk.original_text }}</blockquote>
         <dl>

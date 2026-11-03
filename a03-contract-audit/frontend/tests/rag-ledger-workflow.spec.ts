@@ -25,19 +25,22 @@ async function setup(page: Page, role = 'legal') {
 test('法务从接收合同直接发起审查，使用服务端合同类型', async ({ page }) => {
   await setup(page)
   await page.goto('/audit')
+  await page.getByRole('tab', { name: '交接记录', exact: true }).click()
   await expect(page.getByText('交接采购合同.docx', { exact: true })).toBeVisible()
   const request = page.waitForRequest(r => r.url().endsWith('/contracts/41/audit') && r.method() === 'POST')
   await page.getByRole('button', { name: '发起审查', exact: true }).click()
   expect((await request).postDataJSON().contract_type).toBe('采购合同')
   await expect(page.getByText('已打开交接合同的审查结果', { exact: true })).toBeVisible()
+  await expect(page.getByRole('tab', { name: '审查结果', exact: true })).toHaveAttribute('aria-selected', 'true')
 })
 
 test('业务仅显示交接入口，真实身份及窄屏布局正常', async ({ page }) => {
   await setup(page, 'business')
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/audit')
-  await expect(page.getByRole('button', { name: '提交法务审查', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: '请通过合同交接提交法务审查', exact: true })).toBeDisabled()
+  await page.getByRole('tab', { name: '交接记录', exact: true }).click()
+  await expect(page.getByRole('button', { name: '提交法务审查', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: '发起审查', exact: true })).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })
@@ -51,6 +54,7 @@ test('交接列表区分空数据、无授权和加载失败并可重试', async
     ? route.fulfill({ status: 500, json: { detail: '测试故障' } })
     : route.fulfill({ json: malformed ? {} : { state, items: [] } }))
   await page.goto('/audit')
+  await page.getByRole('tab', { name: '交接记录', exact: true }).click()
   await expect(page.getByRole('status').filter({ hasText: '暂无待交接合同。上传并确认后，可在此提交或接收。' })).toBeVisible()
   state = 'NO_AUTH_SCOPE'
   await page.getByRole('button', { name: '刷新交接列表' }).click()

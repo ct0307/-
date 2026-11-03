@@ -15,6 +15,8 @@ import {
 } from '@/mock/collaboration'
 import type { RiskOut } from '@/api/types'
 import { riskEvidenceMeta, isEvidenceVerified } from '@/utils/risk-evidence'
+import RiskEvidenceStatus from '@/components/audit/RiskEvidenceStatus.vue'
+import { riskTitle } from '@/utils/risk-presentation'
 import { decisionMeta } from '@/utils/audit-trace'
 import { finalizeWorkflow, getWorkflow, type WorkflowView } from '@/api/workflow'
 
@@ -462,7 +464,9 @@ function goAudit() {
                 {{ statusLabel[r.review_status] }}
               </el-tag>
             </div>
+            <h3 class="risk-problem-title">{{ riskTitle(r) }}</h3>
             <p class="risk-line">{{ r.suggestion }}</p>
+            <RiskEvidenceStatus :risk="r" compact />
             <div class="risk-foot">
               <span class="basis mono">{{ r.basis }}</span>
               <span class="conf mono">{{ riskEvidenceMeta(r).label }}</span>
@@ -499,6 +503,7 @@ function goAudit() {
 </template>
 
 <style scoped>
+.risk-problem-title { color: var(--ivory); margin: 8px 0; font: 600 15px/1.6 var(--sans); overflow-wrap: anywhere; }
 .collab-page {
   display: flex;
   flex-direction: column;
