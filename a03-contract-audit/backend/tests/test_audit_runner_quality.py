@@ -11,6 +11,8 @@ from app.llm.base import LLMError, LLMResponse
 from app.models.models import AuditBatch, AuditBatchItem, Contract, ContractClause, Risk, User
 from app.services.audit import runner
 from app.services.audit.runner import run_audit
+from app.services.rag.retriever import _build_retrieval_snapshot
+from app.services.rag.snapshot import RetrievalContext
 from app.services.parser.extractor import DocumentBlock, DocumentParseResult, SourceAnchor
 
 
@@ -1012,6 +1014,7 @@ def test_window_calls_have_one_log_each_and_only_jobs_persist_checkpoints(
             {}, "第一条 合同正文", contract_id=contract_id, dimensions=["legal"],
             audit_job_id=audit_job_id, audit_generation=7,
             progress_callback=lambda value, stage: progress_events.append((value, stage)),
+            retrieval_context=RetrievalContext(_build_retrieval_snapshot((), 0)),
         )
         progress_runs.append(progress_events)
     logs = db.query(LLMCallLog).all()
@@ -1048,7 +1051,8 @@ def test_llm_error_propagates_without_creating_a_fake_risk(monkeypatch):
     )
 
     with pytest.raises(LLMError, match="provider timeout"):
-        auditor.audit_contract({}, "有效合同正文" * 60)
+        auditor.audit_contract({}, "有效合同正文" * 60,
+                               retrieval_context=RetrievalContext(_build_retrieval_snapshot((), 0)))
 
 
 def test_task_publish_rolls_back_risks_and_terminal_state_together(monkeypatch, db: Session):

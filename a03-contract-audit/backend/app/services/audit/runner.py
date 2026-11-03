@@ -23,6 +23,10 @@ from app.services.audit.protocol import ReviewIssue
 from app.services.audit.progress import ProgressCallback
 from app.services.audit.result_quality import AuditCoverage, decide_audit_status
 from app.services.rag.applicability import resolve_legal_as_of
+from app.services.rag.retriever import capture_retrieval_snapshot
+from app.services.rag.snapshot import RetrievalContext
+from app.services.rag.revision import lock_knowledge_revision, revision_matches
+from app.services.audit.workflow import runtime_identity
 from app.services.sign_date import read_elements
 from app.services.audit.failure import QUALITY_REASON_MESSAGES, audit_failure
 from app.services.parser.extractor import (
@@ -69,6 +73,7 @@ def run_audit(
     previous_status = contract.status
     previous_item_state: dict[str, object] | None = None
     try:
+        lock_knowledge_revision(db, write=True)
         claimed = (
             db.query(Contract)
             .filter(Contract.id == contract_id)
@@ -117,6 +122,7 @@ def run_audit(
         issues = result.pop("_issues")
         coverage = result.pop("_coverage")
 
+        lock_knowledge_revision(db, write=True)
         validating = (
             db.query(Contract)
             .filter(Contract.id == contract_id)
@@ -181,6 +187,7 @@ def run_audit(
         })
 
         persist_started = time.perf_counter()
+        current_revision = lock_knowledge_revision(db, write=True)
         publishing = (
             db.query(Contract)
             .filter(Contract.id == contract_id)
@@ -199,6 +206,23 @@ def run_audit(
             generation=claimed_generation,
             execution_token=execution_token,
         )
+        workflow = result.setdefault('workflow', {})
+        knowledge_stale = not revision_matches(
+            (workflow.get('identity') or {}).get('knowledge_revision'), current_revision,
+        )
+        result['knowledge_stale'] = knowledge_stale
+        workflow['knowledge_stale'] = knowledge_stale
+        workflow['execution_fence'] = {
+            'audit_generation': claimed_generation, 'audit_job_id': batch_item_id,
+            'execution_token': execution_token,
+        }
+        if knowledge_stale and final_status != 'audit_failed':
+            final_status = 'review_required'
+            final_requires_review = True
+            quality_reasons.append('KNOWLEDGE_REVISION_CHANGED')
+            stale_message = '知识库在审查期间发生变化，当前结果已过期，请重新审查'
+            review_reason = '；'.join(filter(None, [review_reason, stale_message]))
+            result.update(status=final_status, requires_review=True, review_reason=review_reason)
         apply_parse_quality(publishing, parsed)
         publishing.requires_review = final_requires_review
         publishing.review_reason = review_reason
@@ -247,6 +271,11 @@ def run_audit(
                     "quality_reasons": quality_reasons,
                     "issues": public_issues,
                     "coverage": result["coverage"],
+                    "knowledge_stale": knowledge_stale,
+                    "knowledge_revision": (workflow.get('identity') or {}).get('knowledge_revision'),
+                    "legal_as_of": result.get('legal_as_of'),
+                    "legal_as_of_source": result.get('legal_as_of_source'),
+                    "execution_token": execution_token,
                 },
                 ensure_ascii=False,
             )
@@ -280,6 +309,7 @@ def run_audit(
     except BaseException:
         db.rollback()
         try:
+            lock_knowledge_revision(db, write=True)
             restored_contract = (
                 db.query(Contract)
                 .filter(Contract.id == contract_id)
@@ -362,8 +392,22 @@ def _compute_audit(
         "finance_agent_ms": 0,
         "grounding_ms": 0,
     }
-    legal_as_of: str | None = None
-    legal_as_of_source = "unknown"
+    try:
+        decoded = json.loads(elements_json)
+        saved = decoded if isinstance(decoded, dict) else {}
+    except (ValueError, TypeError):
+        saved = {}
+    legal_as_of_context = resolve_legal_as_of(saved)
+    legal_as_of = legal_as_of_context.as_of.isoformat() if legal_as_of_context.as_of else None
+    legal_as_of_source = legal_as_of_context.source
+    # 独立短事务复制知识快照，模型执行期间不持有知识/合同锁。
+    if db.in_transaction():
+        db.rollback()
+    retrieval_context = RetrievalContext(capture_retrieval_snapshot(db), legal_as_of_context.as_of)
+    workflow = {'identity': runtime_identity(
+        text, knowledge_revision=retrieval_context.revision,
+        legal_as_of=legal_as_of_context.as_of, legal_as_of_source=legal_as_of_context.source,
+    )}
 
     if len(text) < 200:
         log.warning("audit_runner.text_too_short", contract_id=contract_id,
@@ -376,15 +420,8 @@ def _compute_audit(
     else:
         # 避免审查时重复调 LLM，同时保留 has_*/text_length 等正则信号。
         elements = extract_elements(text)  # 先跑正则（信号字段）
-        saved: dict = {}
-        try:
-            decoded = json.loads(elements_json)
-            saved = decoded if isinstance(decoded, dict) else {}
-            if any(saved.get(k) for k in ("party_a", "subject", "payment_terms")):
-                elements.update({k: v for k, v in saved.items() if v and isinstance(v, str)})
-        except (ValueError, AttributeError):
-            pass  # elements_json 损坏时静默降级
-        legal_as_of_context = resolve_legal_as_of(saved)
+        if any(saved.get(k) for k in ("party_a", "subject", "payment_terms")):
+            elements.update({k: v for k, v in saved.items() if v and isinstance(v, str)})
         result = audit_contract(
             elements, text,
             db=db, contract_id=contract_id,
@@ -396,6 +433,8 @@ def _compute_audit(
             clock=clock,
             progress_callback=progress_callback,
             legal_as_of=legal_as_of_context.as_of,
+            legal_as_of_source=legal_as_of_context.source,
+            retrieval_context=retrieval_context,
         )
         result["legal_as_of"] = (
             legal_as_of_context.as_of.isoformat()
@@ -407,7 +446,7 @@ def _compute_audit(
         legal_as_of_source = legal_as_of_context.source
         risk_payloads.extend(result["risks"])
         cross_checks = result["cross_checks"]
-        workflow = result.get('workflow', {})
+        workflow.update(result.get('workflow') or {})
         issues.extend(_review_issues(result.get("issues", [])))
         coverage = _audit_coverage(result.get("coverage"), issues)
         audit_timings.update(result.get("timings", {}))
@@ -467,6 +506,7 @@ def _locked_item(
             AuditBatchItem.contract_id == contract_id,
         )
         .with_for_update(of=AuditBatchItem)
+        .populate_existing()
         .one()
     )
 

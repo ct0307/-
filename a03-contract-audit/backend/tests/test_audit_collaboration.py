@@ -2,6 +2,8 @@
 
 from app.llm.base import LLMResponse
 from app.services.audit import auditor
+from app.services.rag.retriever import _build_retrieval_snapshot
+from app.services.rag.snapshot import RetrievalContext
 from app.services.audit.collaboration import (
     build_review_handoff,
     first_pass,
@@ -22,7 +24,8 @@ def test_finance_first_pass_does_not_receive_legal_claims(monkeypatch):
     monkeypatch.setattr(auditor, "get_llm_adapter", lambda: Adapter())
     monkeypatch.setattr(auditor, "retrieve", lambda *_args, **_kwargs: [])
 
-    auditor.audit_contract({}, "第一条 关联方提供服务。")
+    auditor.audit_contract({}, "第一条 关联方提供服务。",
+                           retrieval_context=RetrievalContext(_build_retrieval_snapshot((), 0)))
 
     finance_first_pass = next(
         user for system, user in prompts if "你是财务" in system

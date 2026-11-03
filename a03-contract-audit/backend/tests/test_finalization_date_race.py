@@ -25,7 +25,9 @@ def test_date_changed_after_snapshot_prevents_old_finalization(tmp_path, monkeyp
         db.add(contract); db.flush()
         db.add(Risk(contract_id=contract.id, category='付款', level='high', agent='legal',
                     original_text='验收后付款', basis='未核验', suggestion='人工确认', review_status='confirmed'))
-        finalization.save_workflow(db, contract, None, {'directed_reviews': []}, [])
+        finalization.save_workflow(db, contract, None, {'identity': {'knowledge_revision': 0,
+                                   'legal_as_of': None, 'legal_as_of_source': 'unknown'},
+                                   'directed_reviews': []}, [])
         db.commit()
         view = finalization.workflow_view(db, contract.id, user)
         values = dict(expected_generation=1, expected_version=view['version'], review_fingerprint=view['review_fingerprint'],

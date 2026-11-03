@@ -130,6 +130,6 @@ test('keeps ordinary files on the existing generic import endpoint', async ({ pa
   })
   await dialog.getByRole('button', { name: '开始导入' }).click()
 
-  await expect(dialog).toContainText('入库 2 个切片')
+  await expect(dialog).toContainText('本次新增 2 个切片')
   expect(genericImportCalls).toBe(1)
 })

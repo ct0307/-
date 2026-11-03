@@ -21,7 +21,7 @@ from app.services.rag.legal_sources import (
     validate_article_set,
     verify_source_file,
 )
-from app.services.rag.revision import bump_knowledge_revision
+from app.services.rag.revision import bump_knowledge_revision, lock_knowledge_revision
 
 
 _LEGACY_SOURCES = ("民法典-合同编.txt",)
@@ -180,6 +180,7 @@ def apply_legal_sync(
     source_ids = [spec.source_id for spec in bundle.specs]
     db.rollback()
     with db.begin():
+        lock_knowledge_revision(db, write=True)
         article_ids = db.query(LegalArticle.id).filter(LegalArticle.source_id.in_(source_ids))
         db.query(KnowledgeChunk).filter(
             KnowledgeChunk.legal_article_id.in_(article_ids)

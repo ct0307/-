@@ -2,6 +2,8 @@ from decimal import Decimal
 import pytest
 
 from app.services.audit import auditor
+from app.services.rag.retriever import _build_retrieval_snapshot
+from app.services.rag.snapshot import RetrievalContext
 
 
 def test_detects_conflicting_payment_deadlines_for_same_trigger():
@@ -57,7 +59,8 @@ def test_audit_contract_surfaces_deterministic_logic_conflicts(monkeypatch):
     text = """第一条 甲方应在验收合格后10日内支付合同款。
 第二条 甲方应在验收合格后30日内完成付款。"""
 
-    result = auditor.audit_contract({}, text)
+    result = auditor.audit_contract({}, text,
+                                    retrieval_context=RetrievalContext(_build_retrieval_snapshot((), 0)))
 
     logic_checks = [item for item in result["cross_checks"] if item["id"].startswith("LC-")]
     assert len(logic_checks) == 1

@@ -3,6 +3,8 @@ import json
 from app.core.config import settings
 from app.llm.base import LLMError, LLMResponse
 from app.services.audit import auditor
+from app.services.rag.retriever import _build_retrieval_snapshot
+from app.services.rag.snapshot import RetrievalContext
 from app.services.audit.protocol import ReviewIssue
 from app.services.audit.result_quality import AuditCoverage, decide_audit_status
 from app.services.audit.secondary_review import (
@@ -596,6 +598,7 @@ def test_payee_mismatch_binds_exact_candidate_and_calls_secondary(monkeypatch):
         {"payee": "第三方收款公司", "party_b": "合同乙方公司"},
         "第一条 本合同款项支付至第三方收款公司账户。",
         dimensions=["payment"],
+        retrieval_context=RetrievalContext(_build_retrieval_snapshot((), 0)),
     )
 
     x2 = next(check for check in result["cross_checks"] if check["id"] == "X2")
@@ -619,6 +622,7 @@ def test_unbound_payee_mismatch_requires_review_without_model_call(monkeypatch):
         {"payee": "第三方收款公司", "party_b": "合同乙方公司"},
         "第一条 合同正文。",
         dimensions=["payment"],
+        retrieval_context=RetrievalContext(_build_retrieval_snapshot((), 0)),
     )
     decision = decide_audit_status(
         result["risks"], result["issues"], AuditCoverage(**result["coverage"])
@@ -644,6 +648,7 @@ def test_unbound_payment_schedule_conflict_requires_review_without_model_call(
         {},
         "第一条 预付款为合同金额的50%。",
         dimensions=["payment"],
+        retrieval_context=RetrievalContext(_build_retrieval_snapshot((), 0)),
     )
     decision = decide_audit_status(
         result["risks"], result["issues"], AuditCoverage(**result["coverage"])
@@ -680,6 +685,7 @@ def test_rejected_payee_candidate_leaves_unbound_conflict_for_review(monkeypatch
         {"payee": "第三方收款公司", "party_b": "合同乙方公司"},
         "第一条 本合同款项支付至第三方收款公司账户。",
         dimensions=["payment"],
+        retrieval_context=RetrievalContext(_build_retrieval_snapshot((), 0)),
     )
     decision = decide_audit_status(
         result["risks"], result["issues"], AuditCoverage(**result["coverage"])

@@ -22,7 +22,9 @@ def data():
         risk = Risk(contract_id=contract.id,category='付款',level='high',agent='legal',
                     original_text='验收后付款',basis='未核验',suggestion='人工确认',review_status='pending')
         db.add(risk); db.flush()
-        save_workflow(db, contract, None, {'directed_reviews':[{'check_id':'X1','status':'manual_required'}]},
+        save_workflow(db, contract, None, {'identity': {'knowledge_revision': 0, 'legal_as_of': None,
+                      'legal_as_of_source': 'unknown'},
+                      'directed_reviews':[{'check_id':'X1','status':'manual_required'}]},
                       [{'id':'X1','verdict':'conflict'}])
         db.commit()
         yield db,user,contract,risk

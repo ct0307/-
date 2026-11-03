@@ -151,7 +151,8 @@ class RagHardeningTests(unittest.TestCase):
     def test_prepare_documents_defaults_to_unclassified_scope(self):
         adapter = _FakeEmbeddingAdapter([[1.0, 0.0]])
 
-        with patch.object(retriever, "get_embedding_adapter", return_value=adapter):
+        with (patch.object(retriever, "get_embedding_adapter", return_value=adapter),
+              patch.object(retriever.settings, "EMBED_DIM", 2)):
             rows = retriever.prepare_documents([{"content": "legacy knowledge"}])
 
         self.assertEqual(rows[0].scope_mode, "unclassified")
@@ -197,6 +198,7 @@ class RagHardeningTests(unittest.TestCase):
     def test_demo_seed_persists_explicit_knowledge_scope(self):
         engine = create_engine("sqlite:///:memory:")
         KnowledgeChunk.__table__.create(engine)
+        app_models.KnowledgeIndexState.__table__.create(engine)
         db = sessionmaker(bind=engine)()
         try:
             seed_demo.seed_knowledge(db)

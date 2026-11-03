@@ -17,6 +17,7 @@ from app.models.models import AuditBatch, AuditBatchItem, AuditLog, AuditWorkflo
 from app.services.audit.finalization import workflow_view
 from app.services.audit.evidence_state import evidence_validation_mode
 from app.services.rag.applicability import resolve_legal_as_of
+from app.services.rag.revision import current_knowledge_revision
 from app.services.audit.jobs import create_single_audit_job
 from app.schemas.contract import RiskStatusUpdate, SignDateConfirmation
 
@@ -340,8 +341,16 @@ def test_date_confirmation_then_reaudit_keeps_old_pending_risk(data, monkeypatch
     db.commit()
     risk_id = old_risk.id
     assert confirm(data).status_code == 200
-    def computed(*args, **kwargs):
+    def computed(audit_db, **kwargs):
+        legal_context = resolve_legal_as_of(json.loads(kwargs['elements_json']))
+        legal_as_of = legal_context.as_of.isoformat() if legal_context.as_of else None
         return {'_parsed': DocumentParseResult(text='contract ' * 40, source='native'),
+                'legal_as_of': legal_as_of, 'legal_as_of_source': legal_context.source,
+                'workflow': {'identity': {
+                    'knowledge_revision': current_knowledge_revision(audit_db),
+                    'knowledge_revision_source': 'synthetic_test_database',
+                    'legal_as_of': legal_as_of, 'legal_as_of_source': legal_context.source,
+                }},
                 '_risks': [], '_issues': [], '_coverage': AuditCoverage(1, 1)}
     monkeypatch.setattr(runner, '_compute_audit', computed)
     if new_has_job:

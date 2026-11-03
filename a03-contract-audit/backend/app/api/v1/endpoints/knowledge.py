@@ -6,7 +6,7 @@ import re
 from datetime import datetime, timezone
 from typing import Literal
 from dataclasses import asdict
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from sqlalchemy import func
@@ -31,10 +31,51 @@ from app.services.rag.legal_import import (
     preview_legal_import,
 )
 from app.services.rag.legal_sources import LegalSourceError
-from app.services.rag.revision import bump_knowledge_revision
+from app.services.rag.revision import bump_knowledge_revision, lock_knowledge_revision
+from app.services.rag.embedding_repair import embedding_state, repair_embeddings
 from app.services.rag.trust import chunk_fingerprint
 
 router = APIRouter()
+
+
+class KnowledgeEmbeddingRepair(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    ids: list[int] | None = Field(default=None, min_length=1, max_length=100)
+    source: str | None = Field(default=None, min_length=1, max_length=255)
+    batch_size: int = Field(default=100, ge=1, le=100)
+    after_id: int = Field(default=0, ge=0)
+
+    @model_validator(mode="after")
+    def bounded_selector(self):
+        if bool(self.ids) == bool(self.source):
+            raise ValueError("必须且只能指定 ids 或 source")
+        if self.ids and (any(value <= 0 for value in self.ids) or self.after_id):
+            raise ValueError("ids 必须为正整数，after_id 仅适用于 source 范围")
+        if self.ids and len(set(self.ids)) > self.batch_size:
+            raise ValueError("ids 范围不支持分页，batch_size 必须覆盖全部指定 ID")
+        return self
+
+
+def _embedding_http_error(exc: LLMError) -> HTTPException:
+    return HTTPException(
+        status.HTTP_503_SERVICE_UNAVAILABLE if exc.retryable else status.HTTP_422_UNPROCESSABLE_ENTITY,
+        detail={"code": exc.code, "message": str(exc)},
+    )
+
+
+@router.post("/embeddings/repair")
+def repair_knowledge_embeddings(
+    payload: KnowledgeEmbeddingRepair,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles("admin")),
+) -> dict:
+    """管理员显式回填指定知识的向量，不修改正文或审批。"""
+    if user.role != "admin":
+        raise HTTPException(403, "仅管理员可回填知识向量")
+    try:
+        return repair_embeddings(db, user_id=user.id, **payload.model_dump())
+    except LLMError as exc:
+        raise _embedding_http_error(exc) from exc
 
 
 class KnowledgeApproval(BaseModel):
@@ -44,12 +85,79 @@ class KnowledgeApproval(BaseModel):
     expected_version: int = Field(ge=0)
 
 
+class KnowledgeScopeUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    scope_mode: Literal["global", "scoped", "unclassified"]
+    applicable_contract_types: list[str] = Field(default_factory=list)
+    applicable_dimensions: list[str] = Field(default_factory=list)
+    expected_version: int = Field(ge=0)
+    reason: str = Field(min_length=2, max_length=500)
+
+    @model_validator(mode="after")
+    def validate_scope(self):
+        metadata = normalize_scope_metadata(
+            self.scope_mode, self.applicable_contract_types, self.applicable_dimensions,
+        )
+        self.applicable_contract_types = metadata["applicable_contract_types"]
+        self.applicable_dimensions = metadata["applicable_dimensions"]
+        return self
+
+
+@router.patch("/{chunk_id}/scope")
+def update_knowledge_scope(
+    chunk_id: int, payload: KnowledgeScopeUpdate,
+    db: Session = Depends(get_db), user: User = Depends(require_roles("admin")),
+) -> dict:
+    """显式更新普通知识作用域，变更后撤销此前绑定旧作用域的内部审批。"""
+    if user.role != "admin":
+        raise HTTPException(403, "仅管理员可修改知识作用域")
+    try:
+        lock_knowledge_revision(db, write=True)
+        chunk = db.query(KnowledgeChunk).filter(KnowledgeChunk.id == chunk_id).first()
+        if chunk is None:
+            raise HTTPException(404, "知识条目不存在")
+        if chunk.legal_article_id is not None:
+            raise HTTPException(409, "权威法源须通过校验导入维护，不可直接修改作用域")
+        if chunk.approval_version != payload.expected_version:
+            raise HTTPException(409, "知识状态已变化，请刷新后重试")
+        values = {
+            "scope_mode": payload.scope_mode,
+            "applicable_contract_types": json.dumps(payload.applicable_contract_types, ensure_ascii=False),
+            "applicable_dimensions": json.dumps(payload.applicable_dimensions, ensure_ascii=False),
+        }
+        scope_changed = any(getattr(chunk, field) != value for field, value in values.items())
+        if scope_changed:
+            values["approval_version"] = payload.expected_version + 1
+            if chunk.trust_status == "approved_internal":
+                values.update(trust_status="unverified", approved_by=None, approved_at=None,
+                              approved_content_hash="")
+            changed = db.query(KnowledgeChunk).filter(
+                KnowledgeChunk.id == chunk_id,
+                KnowledgeChunk.approval_version == payload.expected_version,
+                KnowledgeChunk.legal_article_id.is_(None),
+            ).update(values, synchronize_session=False)
+            if not changed:
+                raise HTTPException(409, "知识状态已变化，请刷新后重试")
+            bump_knowledge_revision(db)
+        audit_log.record(db, user_id=user.id, action="update_knowledge_scope",
+                         target=f"knowledge:{chunk_id}",
+                         detail=f"scope={payload.scope_mode};changed={scope_changed};reason={payload.reason}")
+        db.commit()
+        db.refresh(chunk)
+        return {"id": chunk.id, "trust_status": chunk.trust_status,
+                "approval_version": chunk.approval_version, **_scope_visibility(chunk.scope_mode)}
+    except Exception:
+        db.rollback()
+        raise
+
+
 @router.patch("/{chunk_id}/approval")
 def approve_knowledge(chunk_id: int, payload: KnowledgeApproval,
                       db: Session = Depends(get_db), user: User = Depends(require_roles("admin"))) -> dict:
     """管理员审批或撤销单条知识，乐观版本防止覆盖并发审批。"""
     if user.role != "admin":
         raise HTTPException(403, "仅管理员可审批知识来源")
+    lock_knowledge_revision(db, write=True)
     chunk = db.query(KnowledgeChunk).filter(KnowledgeChunk.id == chunk_id).first()
     if chunk is None:
         raise HTTPException(404, "知识条目不存在")
@@ -468,20 +576,40 @@ def _detect_category(text: str, split_mode: str) -> str:
     return "law"
 
 
+def _prepare_import_rows(chunks: list[dict]) -> list[KnowledgeChunk]:
+    """仅临时模型错误允许 BM25 降级，永久协议错误明确拒绝。"""
+    try:
+        return prepare_documents(chunks)
+    except LLMError as exc:
+        if not exc.retryable:
+            raise _embedding_http_error(exc) from exc
+        return build_documents_without_embeddings(chunks)
+
+
+class _IndexCount(int):
+    """兼容既有整数返回值，同时携带本事务实际新增行 ID。"""
+    def __new__(cls, rows):
+        result = super().__new__(cls, len(rows))
+        result.imported_ids = {row.id for row in rows}
+        return result
+
+
 def _do_index(chunks: list[dict], db: Session) -> int:
-    """切片向量化入库，embedding 不可用时降级写空向量。"""
+    """完整准备向量后取得知识写锁，锁内再次去重并入库。"""
+    rows = _prepare_import_rows(chunks)
     try:
-        rows = prepare_documents(chunks)
-    except LLMError:
-        rows = build_documents_without_embeddings(chunks)
-    try:
+        db.rollback()
+        lock_knowledge_revision(db, write=True)
+        kept, _ = _dedup_chunks(chunks, db)
+        kept_keys = {_chunk_key(row["source"], row["content"]) for row in kept}
+        rows = [row for row in rows if _chunk_key(row.source, row.content) in kept_keys]
         for row in rows:
             db.add(row)
         db.flush()
     except Exception:
         db.rollback()
         raise
-    return len(rows)
+    return _IndexCount(rows)
 
 
 def _parse_scope_form(
@@ -514,13 +642,54 @@ def _scope_visibility(scope_mode: str) -> dict:
     }
 
 
+def _saved_import_state(chunks: list[dict], count: int, kept: list[dict], db: Session) -> dict:
+    """按实际保存行汇总状态，重复导入不冒充修改了旧行元数据。"""
+    keys = {_chunk_key(chunk["source"], chunk["content"]) for chunk in chunks}
+    imported_keys = {_chunk_key(chunk["source"], chunk["content"]) for chunk in kept}
+    sources = {chunk["source"] for chunk in chunks}
+    rows = [row for row in db.query(KnowledgeChunk).filter(KnowledgeChunk.source.in_(sources)).all()
+            if _chunk_key(row.source, row.content) in keys]
+    scope_counts = dict.fromkeys(("global", "scoped", "unclassified"), 0)
+    imported_counts = dict(scope_counts)
+    duplicate_counts = dict(scope_counts)
+    embedding_counts = dict.fromkeys(("ready", "missing", "invalid", "incompatible"), 0)
+    blocked = 0
+    for row in rows:
+        mode = row.scope_mode if row.scope_mode in scope_counts else "unclassified"
+        scope_counts[mode] += 1
+        try:
+            normalize_scope_metadata(row.scope_mode, row.applicable_contract_types, row.applicable_dimensions)
+            blocked += int(mode == "unclassified")
+        except ValueError:
+            blocked += 1
+        is_imported = (row.id in count.imported_ids if isinstance(count, _IndexCount)
+                       else bool(count) and _chunk_key(row.source, row.content) in imported_keys)
+        (imported_counts if is_imported else duplicate_counts)[mode] += 1
+        embedding_counts[embedding_state(row)] += 1
+    modes = [mode for mode, value in scope_counts.items() if value]
+    ready = embedding_counts["ready"]
+    return {
+        "scope_mode": modes[0] if len(modes) == 1 else "mixed",
+        "retrievable": bool(rows) and blocked == 0,
+        "scope_warning": (f"实际保存知识中 {blocked} 条作用域未分类或配置无效，不参与检索；"
+                          "重复导入不会修改已有知识的作用域。" if blocked else None),
+        "scope_counts": scope_counts,
+        "imported_scope_counts": imported_counts,
+        "duplicate_scope_counts": duplicate_counts,
+        "embedding_counts": embedding_counts,
+        "embedding_status": "ready" if ready == len(rows) else "partial" if ready else "bm25_only",
+        "index_warning": (f"实际保存知识中 {len(rows) - ready} 条向量缺失、无效或与当前模型不兼容，"
+                          "当前仅能使用 BM25 文本检索；管理员可显式回填向量。"
+                          if ready < len(rows) else None),
+    }
+
+
 def _replace_source_chunks(db: Session, source: str, chunks: list[dict]) -> tuple[int, int]:
     """先完整准备新行，再用单次事务替换来源；失败时旧知识可回滚。"""
+    rows = _prepare_import_rows(chunks)
     try:
-        rows = prepare_documents(chunks)
-    except LLMError:
-        rows = build_documents_without_embeddings(chunks)
-    try:
+        db.rollback()
+        lock_knowledge_revision(db, write=True)
         deleted = db.query(KnowledgeChunk).filter(KnowledgeChunk.source == source).delete()
         for row in rows:
             db.add(row)
@@ -528,7 +697,7 @@ def _replace_source_chunks(db: Session, source: str, chunks: list[dict]) -> tupl
     except Exception:
         db.rollback()
         raise
-    return deleted, len(rows)
+    return deleted, _IndexCount(rows)
 
 
 @router.post("/import")
@@ -548,14 +717,20 @@ def import_knowledge(
     ]
     kept, skipped = _dedup_chunks(chunks, db)
     count = _do_index(kept, db) if kept else 0
+    skipped = len(chunks) - int(count)
 
-    audit_log.record(
-        db, user_id=user.id, action="import_knowledge", target=payload.category,
-        detail=f"mode={split.mode} chunks={count} skipped={skipped}",
-    )
-    if count:
-        bump_knowledge_revision(db)
-    db.commit()
+    try:
+        actual_state = _saved_import_state(chunks, count, kept, db)
+        audit_log.record(
+            db, user_id=user.id, action="import_knowledge", target=payload.category,
+            detail=f"mode={split.mode} chunks={count} skipped={skipped}",
+        )
+        if count:
+            bump_knowledge_revision(db)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     return {
         "category": payload.category,
         "source": payload.source,
@@ -563,7 +738,7 @@ def import_knowledge(
         "skipped_duplicates": skipped,
         "split_mode": split.mode,
         "article_count": split.article_count,
-        **_scope_visibility(payload.scope_mode),
+        **actual_state,
     }
 
 
@@ -615,6 +790,7 @@ async def import_knowledge_file(
         deleted = 0
         kept, skipped = _dedup_chunks(chunks, db)
         count = _do_index(kept, db) if kept else 0
+        skipped = len(chunks) - int(count)
 
     # 重叠预警：通过条文编号对比（精确），兜底用同分类条数阈值
     overlap_warning = _check_article_overlap(split.chunks, final_category, source, db)
@@ -633,19 +809,24 @@ async def import_knowledge_file(
     # 过滤占位符数量
     filtered_placeholders = split.filtered_placeholders
 
-    audit_log.record(
-        db, user_id=user.id,
-        action="import_knowledge_file",
-        target=source,
-        detail=(
-            f"category={final_category} auto={auto_detect} overwrite={overwrite} "
-            f"deleted={deleted} mode={split.mode} chunks={count} "
-            f"skipped={skipped} placeholders_filtered={filtered_placeholders}"
-        ),
-    )
-    if count or deleted:
-        bump_knowledge_revision(db)
-    db.commit()
+    actual_state = _saved_import_state(chunks, count, kept, db)
+    try:
+        audit_log.record(
+            db, user_id=user.id,
+            action="import_knowledge_file",
+            target=source,
+            detail=(
+                f"category={final_category} auto={auto_detect} overwrite={overwrite} "
+                f"deleted={deleted} mode={split.mode} chunks={count} "
+                f"skipped={skipped} placeholders_filtered={filtered_placeholders}"
+            ),
+        )
+        if count or deleted:
+            bump_knowledge_revision(db)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     return {
         "source": source,
         "category": final_category,
@@ -659,7 +840,7 @@ async def import_knowledge_file(
         "split_mode": split.mode,
         "article_count": split.article_count,
         "overlap_warning": overlap_warning,
-        **_scope_visibility(scope_metadata["scope_mode"]),
+        **actual_state,
     }
 
 
@@ -722,7 +903,7 @@ async def apply_legal_source(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
     except LLMError as exc:
         db.rollback()
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+        raise _embedding_http_error(exc) from exc
     except Exception:
         db.rollback()
         raise
@@ -852,6 +1033,7 @@ def get_knowledge_detail(
         "trust_status": chunk.trust_status,
         "approval_version": chunk.approval_version,
         "legal_article_id": chunk.legal_article_id,
+        "embedding_status": embedding_state(chunk),
         "date": chunk.created_at.strftime("%Y-%m-%d") if chunk.created_at else "",
     }
 
@@ -862,6 +1044,7 @@ def delete_knowledge(
     user: User = Depends(require_roles("admin")),
 ) -> dict:
     """删除单条知识库条目（仅 admin）。"""
+    lock_knowledge_revision(db, write=True)
     chunk = db.query(KnowledgeChunk).filter(KnowledgeChunk.id == chunk_id).first()
     if not chunk:
         raise HTTPException(status_code=404, detail="知识条目不存在")

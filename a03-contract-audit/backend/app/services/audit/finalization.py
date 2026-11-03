@@ -7,6 +7,9 @@ from app.api.deps import require_department_access
 from app.models.models import AuditWorkflow, AuditBatchItem, AuditLog, Contract, Risk, Rectification
 from app.services import audit_log
 from app.services.audit.workflow import fingerprint, group_risks
+from app.services.rag.applicability import resolve_legal_as_of
+from app.services.rag.revision import current_knowledge_revision, lock_knowledge_revision, revision_matches
+from app.services.sign_date import read_elements
 
 
 def save_workflow(db, contract, job_id, workflow, checks):
@@ -26,13 +29,19 @@ def save_workflow(db, contract, job_id, workflow, checks):
     return row
 
 
-def _load(db, contract_id, user):
-    contract = db.query(Contract).filter(Contract.id==contract_id,Contract.deleted_at.is_(None)).first()
+def _load(db, contract_id, user, *, lock=False):
+    query = db.query(Contract).filter(Contract.id==contract_id,Contract.deleted_at.is_(None))
+    if lock:
+        query = query.with_for_update(of=Contract).populate_existing()
+    contract = query.first()
     if contract is None: raise HTTPException(404, '合同不存在或已删除')
     require_department_access(user, contract.department)
     if user.role not in {'legal','finance','admin'}: raise HTTPException(403,'仅审查人员可查看终审证据')
     row = db.query(AuditWorkflow).filter_by(contract_id=contract_id,audit_generation=contract.audit_generation).first()
-    job = db.query(AuditBatchItem).filter_by(contract_id=contract_id).order_by(AuditBatchItem.id.desc()).first()
+    jobs = db.query(AuditBatchItem).filter_by(contract_id=contract_id).order_by(AuditBatchItem.id.desc())
+    if lock:
+        jobs = jobs.with_for_update(of=AuditBatchItem).populate_existing()
+    job = jobs.first()
     risks = [] if row is None else db.query(Risk).filter(Risk.contract_id==contract_id,Risk.audit_job_id==row.audit_job_id).order_by(Risk.id).all()
     return contract,row,job,risks
 
@@ -66,8 +75,34 @@ def _view(contract,row,job,risks,user,db):
                                ocr_confidence=contract.ocr_confidence,contract_type=contract.contract_type,
                                content_hash=contract.content_sha256,department=contract.department,
                                latest_job=job.id if job else None,job_result=job.result_json if job else None))
-    stale = (contract.status not in {'done','review_required'} or
-             (job is not None and (job.id != row.audit_job_id or job.status not in {'done','review_required'})))
+    identity = snapshot.get('identity') or {}
+    legal_context = resolve_legal_as_of(read_elements(contract.elements_json))
+    current_revision = current_knowledge_revision(db)
+    knowledge_stale = (
+        not revision_matches(identity.get('knowledge_revision'), current_revision)
+        or snapshot.get('knowledge_stale') is True
+        or 'legal_as_of' not in identity
+        or identity.get('legal_as_of') != (legal_context.as_of.isoformat() if legal_context.as_of else None)
+        or identity.get('legal_as_of_source') != legal_context.source
+    )
+    job_stale = (job is None and row.audit_job_id is not None) or job is not None and (
+        job.id != row.audit_job_id or job.status not in {'done','review_required'}
+        or job.audit_generation != contract.audit_generation
+    )
+    if job is not None and row.audit_job_id == job.id:
+        try:
+            job_result = json.loads(job.result_json)
+        except (ValueError, TypeError):
+            job_result = {}
+        fence = snapshot.get('execution_fence') or {}
+        job_stale = job_stale or (
+            not fence.get('execution_token')
+            or fence.get('execution_token') != job_result.get('execution_token')
+            or fence.get('audit_job_id') != job.id
+            or fence.get('audit_generation') != job.audit_generation
+            or job.execution_token is not None
+        )
+    stale = (knowledge_stale or job_stale or contract.status not in {'done','review_required'})
     state = 'stale' if stale else 'published' if row.published_fingerprint == current else 'review_changed' if row.published_fingerprint else 'awaiting_review'
     directed = snapshot.get('directed_reviews', [])
     conflicts = {str(c['id']): dict(id=str(c['id']),trigger=c.get('trigger','需人工确认'),
@@ -78,6 +113,7 @@ def _view(contract,row,job,risks,user,db):
             conflicts.setdefault(key,dict(id=key,trigger='定向复查未得出一致结论',note=item.get('reason_code','')))
     return dict(state=state,version=row.version,generation=row.audit_generation,audit_job_id=row.audit_job_id,
                 review_fingerprint=current,can_finalize=user.role in {'legal','admin'} and not stale,
+                knowledge_stale=knowledge_stale,current_knowledge_revision=current_revision,
                 groups=group_risks(records),pending_count=sum(r.review_status=='pending' for r in risks),
                 missing_rectifications=missing_rectifications,
                 requires_quality_ack=bool(contract.requires_review),conflicts=list(conflicts.values()),
@@ -94,19 +130,20 @@ def finalize_workflow(db,contract_id,user,values):
     contract,row,job,risks = _load(db,contract_id,user)
     view = _view(contract,row,job,risks,user,db)
     if row is None or not view['can_finalize']: raise HTTPException(409,'当前审查尚不可终审')
-    # 条件写同时在SQLite取得事务写锁：日期确认或任务启动先到时必须拒绝旧快照。
-    locked = db.query(Contract).filter(
-        Contract.id == contract_id, Contract.deleted_at.is_(None),
-        Contract.audit_generation == view['generation'],
-        Contract.elements_json == contract.elements_json,
-        Contract.status.in_({'done', 'review_required'}),
-    ).update({Contract.audit_generation: Contract.audit_generation}, synchronize_session=False)
-    if locked != 1:
+    # 预览只用于提前报错；实际决定在新短事务持锁后重读。
+    db.rollback()
+    try:
+        lock_knowledge_revision(db, write=True)
+        return _finalize_locked(db, contract_id, user, values)
+    except BaseException:
         db.rollback()
-        raise HTTPException(409, '合同日期或审查代次已变化，请刷新后重新确认')
-    # 锁定之后重读意见，不能把锁定前的风险/整改状态当作最终依据。
+        raise
+
+
+def _finalize_locked(db, contract_id, user, values):
+    # 固定锁顺序：知识修订 → 合同 → 最新任务；提交终审前始终保留这些锁。
     db.expire_all()
-    contract,row,job,risks = _load(db,contract_id,user)
+    contract,row,job,risks = _load(db,contract_id,user,lock=True)
     view = _view(contract,row,job,risks,user,db)
     if row is None or not view['can_finalize']:
         db.rollback()

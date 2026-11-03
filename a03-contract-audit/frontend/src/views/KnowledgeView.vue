@@ -13,8 +13,9 @@ import {
   applyLegalImport,
   deleteKnowledge,
   updateKnowledgeApproval,
+  repairKnowledgeEmbeddings,
 } from '@/api/knowledge'
-import type { LegalImportPreview, LegalImportResult } from '@/api/knowledge'
+import type { ImportFileResult, LegalImportPreview, LegalImportResult } from '@/api/knowledge'
 import type { KnowledgeCard, KnowledgeCat } from '@/mock/knowledge'
 import DemoBadge from '@/components/common/DemoBadge.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -94,14 +95,24 @@ const detailContent = ref('')     // 完整正文（懒加载）
 const detailLoading = ref(false)
 const detailMeta = ref<Awaited<ReturnType<typeof getKnowledgeDetail>> | null>(null)
 const approvalSaving = ref(false)
+const embeddingSaving = ref(false)
+const embeddingError = ref('')
+let detailRequestId = 0
+const embeddingLabels = {
+  ready: '语义检索可用', missing: '仅关键词检索', invalid: '仅关键词检索', incompatible: '仅关键词检索',
+}
 const trustLabels: Record<string, string> = {
   unverified: '未核验', approved_internal: '已批准', rejected: '已拒绝', authoritative: '权威法源',
 }
 
 async function openDetail(c: KnowledgeCard) {
+  const requestId = ++detailRequestId
   active.value = c
   detailContent.value = c.desc   // 先显示截断摘要，避免白屏
   detailMeta.value = null
+  embeddingError.value = ''
+  embeddingSaving.value = false
+  detailLoading.value = false
   detailOpen.value = true
   // 懒加载完整内容
   const numId = parseInt(c.id.replace(/\D/g, ''))
@@ -109,12 +120,45 @@ async function openDetail(c: KnowledgeCard) {
   detailLoading.value = true
   try {
     const detail = await getKnowledgeDetail(numId)
+    if (requestId !== detailRequestId || !detailOpen.value) return
     detailContent.value = detail.content
     detailMeta.value = detail
   } catch {
     // 失败时保留截断摘要，不弹错误
   } finally {
-    detailLoading.value = false
+    if (requestId === detailRequestId) detailLoading.value = false
+  }
+}
+
+watch(detailOpen, open => {
+  if (!open) ++detailRequestId
+})
+
+async function repairEmbedding() {
+  if (!isAdmin.value || !detailMeta.value || embeddingSaving.value) return
+  const { id } = detailMeta.value
+  const requestId = detailRequestId
+  const isCurrent = () => requestId === detailRequestId && detailOpen.value
+  embeddingSaving.value = true
+  embeddingError.value = ''
+  try {
+    const result = await repairKnowledgeEmbeddings([id])
+    if (!isCurrent()) return
+    const detail = await getKnowledgeDetail(id)
+    if (!isCurrent()) return
+    detailMeta.value = detail
+    detailContent.value = detail.content
+    if (detail.embedding_status === 'ready') {
+      ElMessage.success('语义检索已恢复')
+    } else {
+      embeddingError.value = result.skipped_changed
+        ? '知识内容已变化，请重试恢复'
+        : '语义检索尚未恢复，请稍后重试'
+    }
+  } catch (error) {
+    if (isCurrent()) embeddingError.value = error instanceof Error ? error.message : '恢复失败，请稍后重试'
+  } finally {
+    if (isCurrent()) embeddingSaving.value = false
   }
 }
 
@@ -174,7 +218,13 @@ const catKeyMap: Record<KnowledgeCat, string> = {
 // —— 单条添加 ——
 const addOpen = ref(false)
 const addSaving = ref(false)
+const addNotice = ref('')
+const addSummary = ref('')
 const form = ref({ title: '', cat: '法律法规' as KnowledgeCat, desc: '' })
+
+function importCountsSummary(imported: number, skipped: number) {
+  return `本次新增 ${imported} 个切片${skipped ? `，重复 ${skipped} 个未更新` : ''}`
+}
 
 async function submitAdd() {
   if (!form.value.title || !form.value.desc) {
@@ -182,18 +232,28 @@ async function submitAdd() {
     return
   }
   addSaving.value = true
+  addNotice.value = ''
+  addSummary.value = ''
   try {
-    await importKnowledge({
+    const result = await importKnowledge({
       category: catKeyMap[form.value.cat],
       source: form.value.title,
       content: form.value.desc,
     })
     await load()
-    addOpen.value = false
     form.value = { title: '', cat: '法律法规', desc: '' }
-    ElMessage.success('已入库')
-  } catch {
-    ElMessage.error('入库失败，请重试')
+    if (!result) {
+      addOpen.value = false
+      ElMessage.info('模拟添加完成，未写入知识库')
+      return
+    }
+    addSummary.value = importCountsSummary(result.imported_chunks, result.skipped_duplicates)
+    addNotice.value = [result.scope_warning, result.index_warning].filter(Boolean).join('；')
+    if (!addNotice.value && !result.skipped_duplicates) addOpen.value = false
+    if (result.imported_chunks) ElMessage.success(addSummary.value)
+    else ElMessage.info(addSummary.value)
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '入库失败，请重试')
   } finally {
     addSaving.value = false
   }
@@ -235,10 +295,23 @@ interface FileItem {
   detectedCat: string
   filteredPH: number   // 被过滤的占位符条文数
   error: string
+  warnings: string[]
 }
 const fileItems = ref<FileItem[]>([])
 const totalImported = computed(() => fileItems.value.reduce((s, f) => s + f.chunks, 0))
+const totalSkipped = computed(() => fileItems.value.reduce((s, f) => s + f.skipped, 0))
 const doneCount = computed(() => fileItems.value.filter((f) => f.status === 'done').length)
+
+function applyImportResult(item: FileItem, result: ImportFileResult) {
+  item.chunks = result.imported_chunks
+  item.skipped = result.skipped_duplicates
+  item.mode = result.split_mode
+  item.detectedCat = catLabelMap[result.category] ?? result.category
+  item.filteredPH = result.filtered_placeholders ?? 0
+  item.warnings = [result.scope_warning, result.index_warning, result.overlap_warning]
+    .filter((warning): warning is string => Boolean(warning))
+  item.status = 'done'
+}
 
 async function onBatchFileChange(file: { raw: File }) {
   await addFileToQueue(file.raw)
@@ -262,18 +335,7 @@ async function startBatchImport() {
     item.status = 'importing'
     try {
       const res = await importKnowledgeFile(item.file, 'auto', overwriteMode.value)
-      item.chunks = res.imported_chunks
-      item.skipped = res.skipped_duplicates
-      item.mode = res.split_mode
-      item.detectedCat = catLabelMap[res.category] ?? res.category
-      item.filteredPH = res.filtered_placeholders ?? 0
-      item.status = 'done'
-      if (res.overlap_warning) {
-        ElMessage.warning({ message: res.overlap_warning, duration: 6000, showClose: true })
-      }
-      if (res.scope_warning) {
-        ElMessage.warning({ message: res.scope_warning, duration: 6000, showClose: true })
-      }
+      applyImportResult(item, res)
     } catch (e: unknown) {
       item.status = 'error'
       const msg = e instanceof Error ? e.message : String(e)
@@ -284,7 +346,12 @@ async function startBatchImport() {
   importState.value = fileItems.value.some((f) => f.status === 'error') ? 'error' : 'success'
   if (fileItems.value.every((f) => f.status !== 'pending')) {
     await load()
-    ElMessage.success(`批量导入完成，共入库 ${totalImported.value} 个切片`)
+    if (fileItems.value.some(f => f.status === 'error')) ElMessage.warning('部分文件导入失败，可在列表中重试')
+    else {
+      const summary = `批量导入完成，${importCountsSummary(totalImported.value, totalSkipped.value)}`
+      if (totalImported.value) ElMessage.success(summary)
+      else ElMessage.info(summary)
+    }
   }
 }
 
@@ -307,7 +374,7 @@ const ACCEPTED_EXTS = new Set(['.txt', '.docx', '.pdf'])
 function enqueueGenericFile(file: File) {
   fileItems.value.push({
     file, status: 'pending', chunks: 0, skipped: 0,
-    mode: '', detectedCat: '', filteredPH: 0, error: '',
+    mode: '', detectedCat: '', filteredPH: 0, error: '', warnings: [],
   })
   importState.value = 'generic-ready'
 }
@@ -444,6 +511,9 @@ async function onDrop(e: DragEvent) {
 
 /** 单文件重试：重置状态后重新调接口。 */
 async function retryFile(item: FileItem) {
+  if (importBusy.value) return
+  batchImporting.value = true
+  importState.value = 'applying'
   item.status = 'importing'
   item.error = ''
   item.chunks = 0
@@ -451,20 +521,18 @@ async function retryFile(item: FileItem) {
   item.mode = ''
   item.detectedCat = ''
   item.filteredPH = 0
+  item.warnings = []
   try {
-    const res = await importKnowledgeFile(item.file, 'auto')
-    item.chunks = res.imported_chunks
-    item.skipped = res.skipped_duplicates
-    item.mode = res.split_mode
-    item.detectedCat = catLabelMap[res.category] ?? res.category
-    item.status = 'done'
-    if (res.scope_warning) {
-      ElMessage.warning({ message: res.scope_warning, duration: 6000, showClose: true })
-    }
+    const res = await importKnowledgeFile(item.file, 'auto', overwriteMode.value)
+    applyImportResult(item, res)
+    await load()
   } catch (e: unknown) {
     item.status = 'error'
     const msg = e instanceof Error ? e.message : String(e)
     item.error = msg.slice(0, 80)
+  } finally {
+    batchImporting.value = false
+    importState.value = fileItems.value.some(f => f.status === 'error') ? 'error' : 'success'
   }
 }
 
@@ -499,7 +567,7 @@ function onCatClick(cat: '全部' | KnowledgeCat) {
       <div class="tool-right">
         <DemoBadge module="knowledge" />
         <el-button :icon="Upload" @click="batchOpen = true">导入文件</el-button>
-        <el-button type="primary" :icon="'Plus'" @click="addOpen = true">添加知识</el-button>
+        <el-button type="primary" :icon="'Plus'" @click="addNotice = ''; addSummary = ''; addOpen = true">添加知识</el-button>
       </div>
     </div>
 
@@ -560,6 +628,18 @@ function onCatClick(cat: '全部' | KnowledgeCat) {
           <el-button v-if="isAdmin && detailMeta.trust_status !== 'authoritative'" size="small" :loading="approvalSaving" @click="updateApproval('rejected')">拒绝</el-button>
           <el-button v-if="isAdmin && detailMeta.trust_status !== 'authoritative' && detailMeta.trust_status !== 'unverified'" size="small" :loading="approvalSaving" @click="updateApproval('unverified')">撤销审核</el-button>
         </div>
+        <div v-if="detailMeta?.embedding_status" class="retrieval-meta">
+          <el-tag size="small" :type="detailMeta.embedding_status === 'ready' ? 'success' : 'warning'">
+            {{ embeddingLabels[detailMeta.embedding_status] }}
+          </el-tag>
+          <span v-if="detailMeta.embedding_status === 'invalid'" class="hint">语义索引异常，需恢复</span>
+          <span v-else-if="detailMeta.embedding_status === 'incompatible'" class="hint">语义索引与当前模型不兼容，需恢复</span>
+          <el-button
+            v-if="isAdmin && detailMeta.embedding_status !== 'ready'"
+            size="small" :loading="embeddingSaving" @click="repairEmbedding"
+          >恢复语义检索</el-button>
+        </div>
+        <p v-if="embeddingError" role="alert" class="recovery-error">{{ embeddingError }}</p>
         <div v-loading="detailLoading" style="min-height: 60px">
           <p class="detail-desc">{{ detailContent }}</p>
         </div>
@@ -586,6 +666,8 @@ function onCatClick(cat: '全部' | KnowledgeCat) {
           <el-input v-model="form.desc" type="textarea" :rows="4" />
         </el-form-item>
       </el-form>
+      <p v-if="addSummary" role="status" class="import-warning">{{ addSummary }}</p>
+      <p v-if="addNotice" role="status" class="import-warning">{{ addNotice }}</p>
       <template #footer>
         <el-button @click="addOpen = false">取消</el-button>
         <el-button type="primary" :loading="addSaving" @click="submitAdd">入库</el-button>
@@ -702,7 +784,8 @@ function onCatClick(cat: '全部' | KnowledgeCat) {
 
       <!-- 文件列表 -->
       <div v-if="fileItems.length && !isLegalFlow" class="file-list">
-        <div v-for="(f, i) in fileItems" :key="f.file.name" class="file-row">
+        <div v-for="(f, i) in fileItems" :key="f.file.name" class="file-item">
+        <div class="file-row">
           <el-icon class="file-icon">
             <CircleCheck v-if="f.status === 'done'" class="is-done" />
             <CircleClose v-else-if="f.status === 'error'" class="is-error" />
@@ -715,8 +798,7 @@ function onCatClick(cat: '全部' | KnowledgeCat) {
             <span v-if="f.mode === 'article'" class="mode-tag para">法条识别</span>
             <span v-else-if="f.mode === 'clause'" class="mode-tag para">款项切分</span>
             <span v-else-if="f.mode === 'paragraph'" class="mode-tag para">段落切分</span>
-            +{{ f.chunks }} 条
-            <template v-if="f.skipped"> · 去重 {{ f.skipped }}</template>
+            {{ importCountsSummary(f.chunks, f.skipped) }}
             <template v-if="f.filteredPH"> · 过滤占位 {{ f.filteredPH }}</template>
           </span>
           <span v-else-if="f.status === 'error'" class="file-result error" :title="f.error">失败</span>
@@ -726,6 +808,7 @@ function onCatClick(cat: '全部' | KnowledgeCat) {
           <el-button
             v-if="f.status === 'error'"
             link type="primary" size="small"
+            :disabled="importBusy"
             @click="retryFile(f)"
           >重试</el-button>
           <el-button
@@ -734,11 +817,14 @@ function onCatClick(cat: '全部' | KnowledgeCat) {
             @click="removeFile(i)"
           >移除</el-button>
         </div>
+        <p v-if="f.status === 'error'" role="alert" class="import-warning recovery-error">{{ f.error }}</p>
+        <p v-for="warning in f.warnings" :key="warning" role="status" class="import-warning">{{ warning }}</p>
+        </div>
       </div>
 
       <!-- 汇总 -->
       <div v-if="fileItems.length && doneCount > 0" class="batch-summary">
-        已完成 {{ doneCount }} / {{ fileItems.length }} 个文件，入库 {{ totalImported }} 个切片
+        已完成 {{ doneCount }} / {{ fileItems.length }} 个文件，{{ importCountsSummary(totalImported, totalSkipped) }}
       </div>
 
       <template #footer>
@@ -878,14 +964,20 @@ function onCatClick(cat: '全部' | KnowledgeCat) {
   color: var(--ivory);
   margin: 0 0 14px;
 }
-.trust-meta {
+.trust-meta,
+.retrieval-meta {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
   margin: 0 0 14px;
 }
-.trust-meta .hint { color: var(--muted); font-size: 12px; }
+.trust-meta .hint,
+.retrieval-meta .hint { color: var(--muted); font-size: 12px; }
+.detail-desc { overflow-wrap: anywhere; }
+.recovery-error { color: var(--seal); overflow-wrap: anywhere; }
+.import-warning { margin: 8px 14px; color: var(--amber); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.import-warning.recovery-error { color: var(--seal); }
 
 /* 批量导入弹窗 */
 .batch-config {
@@ -966,12 +1058,9 @@ function onCatClick(cat: '全部' | KnowledgeCat) {
   align-items: center;
   gap: 10px;
   padding: 10px 14px;
-  border-bottom: 1px solid var(--line);
   font-size: 13px;
 }
-.file-row:last-child {
-  border-bottom: none;
-}
+.file-item + .file-item { border-top: 1px solid var(--line); }
 .file-icon {
   font-size: 16px;
   color: var(--muted);
@@ -1126,5 +1215,9 @@ function onCatClick(cat: '全部' | KnowledgeCat) {
   .legal-hash {
     grid-template-columns: 1fr;
   }
+  .trust-meta :deep(.el-button),
+  .retrieval-meta :deep(.el-button) { margin-left: 0; }
+  .file-row { flex-wrap: wrap; }
+  .file-result.done { white-space: normal; flex-wrap: wrap; }
 }
 </style>

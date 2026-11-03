@@ -23,7 +23,7 @@ from app.services.rag.legal_sources import (
     split_legal_article,
     validate_article_set,
 )
-from app.services.rag.revision import bump_knowledge_revision
+from app.services.rag.revision import bump_knowledge_revision, lock_knowledge_revision
 
 
 _MANIFEST_PATH = BASE_DIR / "resources" / "legal_sources" / "manifest.json"
@@ -259,6 +259,7 @@ def apply_legal_import(
     rows = retriever.prepare_documents(chunks, embedding_cache=cache)
     db.rollback()
     try:
+        lock_knowledge_revision(db, write=True)
         old_article_ids = db.query(LegalArticle.id).filter(
             LegalArticle.source_id == spec.source_id
         )

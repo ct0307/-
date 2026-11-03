@@ -48,15 +48,32 @@ export async function importKnowledge(payload: {
   category: string // law / rule / template / case
   source: string   // 来源/标题
   content: string  // 正文
-}): Promise<void> {
+}): Promise<ImportKnowledgeResult | void> {
   if (MOCK_ENABLED.knowledge) {
     return // mock 模式下无需持久化
   }
-  await client.post('/knowledge/import', payload)
+  return client.post('/knowledge/import', payload)
+}
+
+export type EmbeddingStatus = 'ready' | 'missing' | 'invalid' | 'incompatible'
+
+/** 导入结果反映实际保存记录，重复导入不会改变已有条目的状态。 */
+export interface ImportKnowledgeResult {
+  imported_chunks: number
+  skipped_duplicates: number
+  scope_mode: string
+  retrievable: boolean
+  scope_warning: string | null
+  scope_counts?: Record<string, number>
+  imported_scope_counts?: Record<string, number>
+  duplicate_scope_counts?: Record<string, number>
+  embedding_counts?: Record<EmbeddingStatus, number>
+  embedding_status: 'ready' | 'bm25_only' | 'partial'
+  index_warning: string | null
 }
 
 /** 批量导入结果：入库切片数 + 去重跳过数 + 切片模式（法条/段落）+ 自动识别分类。*/
-export interface ImportFileResult {
+export interface ImportFileResult extends ImportKnowledgeResult {
   source: string
   category: string
   detected_category: string | null
@@ -67,9 +84,6 @@ export interface ImportFileResult {
   split_mode: 'article' | 'clause' | 'paragraph' | 'empty'
   article_count: number
   overlap_warning: string | null  // 同分类已有大量其他来源时的预警
-  scope_mode: string              // global / scoped / unclassified
-  retrievable: boolean            // false 表示导入的知识不参与检索
-  scope_warning: string | null    // unclassified（导入即死数据）时的预警
 }
 
 export interface LegalImportPreview {
@@ -111,10 +125,26 @@ export interface KnowledgeDetail {
   trust_status: 'unverified' | 'approved_internal' | 'rejected' | 'authoritative'
   approval_version: number
   legal_article_id: number | null
+  embedding_status: EmbeddingStatus
 }
 
 export async function getKnowledgeDetail(numericId: number): Promise<KnowledgeDetail> {
   return client.get(`/knowledge/${numericId}`)
+}
+
+export interface EmbeddingRepairResult {
+  inspected: number
+  repaired: number
+  skipped_valid: number
+  skipped_changed: number
+  next_after_id: number
+  has_more: boolean
+  revision: number
+}
+
+/** 显式恢复指定知识的语义检索能力，不改变审批状态。 */
+export function repairKnowledgeEmbeddings(ids: number[]): Promise<EmbeddingRepairResult> {
+  return client.post('/knowledge/embeddings/repair', { ids }, { timeout: 180_000 })
 }
 
 export function updateKnowledgeApproval(numericId: number, payload: {

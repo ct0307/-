@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.db.session import SessionLocal
 from app.models.models import KnowledgeChunk
 from app.services.rag.retriever import controlled_seed_scope, index_documents
+from app.services.rag.revision import bump_knowledge_revision, lock_knowledge_revision
 
 # ────────────────────────────────────────────────────────────────────────────
 # 知识条目：[category, source, content]
@@ -199,18 +200,34 @@ def seed(db, force: bool = False) -> dict:
     for category, source, content in LAW_ITEMS:
         scope_metadata = controlled_seed_scope(category, source)
         if not force:
+            lock_knowledge_revision(db, write=True)
             exists = db.query(KnowledgeChunk).filter(KnowledgeChunk.source == source).first()
             if exists:
-                exists.scope_mode = scope_metadata["scope_mode"]
-                exists.applicable_contract_types = json.dumps(
+                if exists.scope_mode == 'manual_only':
+                    db.rollback()
+                    skipped += 1
+                    continue
+                contract_types = json.dumps(
                     scope_metadata["applicable_contract_types"], ensure_ascii=False
                 )
-                exists.applicable_dimensions = json.dumps(
+                dimensions = json.dumps(
                     scope_metadata["applicable_dimensions"], ensure_ascii=False
                 )
+                changed = (
+                    exists.scope_mode != scope_metadata['scope_mode']
+                    or exists.applicable_contract_types != contract_types
+                    or exists.applicable_dimensions != dimensions
+                )
+                exists.scope_mode = scope_metadata['scope_mode']
+                exists.applicable_contract_types = contract_types
+                exists.applicable_dimensions = dimensions
+                if changed:
+                    bump_knowledge_revision(db)
                 db.commit()
                 skipped += 1
                 continue
+            # 新条目的向量生成由 index_documents 管理，不能持有种子查重锁。
+            db.rollback()
         try:
             n = index_documents([{
                 "category": category,
@@ -221,6 +238,7 @@ def seed(db, force: bool = False) -> dict:
             imported += n
             print(f"  ✓ [{category}] {source[:40]} → {n} 切片")
         except Exception as exc:
+            db.rollback()
             print(f"  ✗ [{category}] {source[:40]} 失败: {exc}")
     return {"imported": imported, "skipped": skipped}
 

@@ -1,6 +1,7 @@
 """本地受控调度：合成负载不代表真实模型吞吐或质量验收。"""
 
 from concurrent.futures import ThreadPoolExecutor
+import json
 from threading import Barrier, Event, Lock
 from types import SimpleNamespace
 
@@ -15,7 +16,20 @@ from app.models.models import AuditBatch, AuditBatchItem, Contract, User
 from app.services.audit import runner
 from app.services.audit.result_quality import AuditCoverage
 from app.services.parser.extractor import DocumentParseResult
+from app.services.rag.applicability import resolve_legal_as_of
+from app.services.rag.revision import current_knowledge_revision
 from app.tasks import audit_tasks, dispatcher
+
+
+def _synthetic_workflow(db, elements_json):
+    """替换计算边界时，显式提供测试库修订和本次合同日期身份。"""
+    legal_context = resolve_legal_as_of(json.loads(elements_json))
+    return {'identity': {
+        'knowledge_revision': current_knowledge_revision(db),
+        'knowledge_revision_source': 'synthetic_test_database',
+        'legal_as_of': legal_context.as_of.isoformat() if legal_context.as_of else None,
+        'legal_as_of_source': legal_context.source,
+    }}
 
 
 def test_local_concurrency_defaults_to_two():
@@ -119,7 +133,8 @@ def test_fifty_two_sqlite_tasks_publish_independent_results(monkeypatch, tmp_pat
                 raise RuntimeError("合成单任务失败")
             progress_callback(55, "reviewing")
             return {
-                "risk_count": 0, "cross_checks": [], "workflow": {},
+                "risk_count": 0, "cross_checks": [],
+                "workflow": _synthetic_workflow(db, kwargs['elements_json']),
                 "ocr_confidence": None,
                 "_parsed": DocumentParseResult(f"合成合同 {contract_id}，仅用于调度与发布验证。", "native"),
                 "_risks": [], "_issues": [], "_coverage": AuditCoverage(1, 1),
@@ -207,7 +222,8 @@ def test_duplicate_sqlite_delivery_only_computes_once(monkeypatch, tmp_path):
         with lock:
             visits.append(contract_id)
         return {
-            "risk_count": 0, "cross_checks": [], "workflow": {}, "ocr_confidence": None,
+            "risk_count": 0, "cross_checks": [], "ocr_confidence": None,
+            "workflow": _synthetic_workflow(db, kwargs['elements_json']),
             "_parsed": DocumentParseResult("仅用于测试重复任务领取的合成文本。", "native"),
             "_risks": [], "_issues": [], "_coverage": AuditCoverage(1, 1), "_timings": {},
         }

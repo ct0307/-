@@ -4,6 +4,8 @@ import pytest
 
 from app.llm.base import LLMResponse
 from app.services.audit import auditor
+from app.services.rag.retriever import _build_retrieval_snapshot
+from app.services.rag.snapshot import RetrievalContext
 from app.services.audit.evidence import bind_risk_evidence, build_evidence_query
 from app.services.audit.protocol import ReviewIssue
 
@@ -18,7 +20,8 @@ def test_failed_window_has_issues_and_no_fabricated_risk(monkeypatch, text, fini
             return LLMResponse(text=text, model="test", finish_reason=finish_reason)
     monkeypatch.setattr(auditor, "get_llm_adapter", lambda: Adapter())
     monkeypatch.setattr(auditor, "retrieve", lambda *_args, **_kwargs: [])
-    result = auditor.audit_contract({}, "不可拆分合同正文", dimensions=["legal"])
+    result = auditor.audit_contract({}, "不可拆分合同正文", dimensions=["legal"],
+                                    retrieval_context=RetrievalContext(_build_retrieval_snapshot((), 0)))
     assert result["risks"] == []
     assert [issue["code"] for issue in result["issues"]] == [code]
     assert result["coverage"] == {"planned": 1, "completed": 0}
@@ -39,7 +42,8 @@ def test_candidate_quote_is_exactly_located_and_unresolved_quotes_have_issue(mon
             }], "has_more": False}, ensure_ascii=False), model="test")
     monkeypatch.setattr(auditor, "get_llm_adapter", lambda: Adapter())
     monkeypatch.setattr(auditor, "retrieve", lambda *_args, **_kwargs: [])
-    result = auditor.audit_contract({}, "第一条 验收后支付全部款项。", dimensions=["payment"])
+    result = auditor.audit_contract({}, "第一条 验收后支付全部款项。", dimensions=["payment"],
+                                    retrieval_context=RetrievalContext(_build_retrieval_snapshot((), 0)))
     risk = result["risks"][0]
     assert risk["original_text_verified"] is verified
     assert risk["source_window_id"].startswith("window-")
@@ -75,7 +79,8 @@ def test_agent_failure_preserves_other_agents_verified_risk_and_handoff(monkeypa
     monkeypatch.setattr(auditor, "get_llm_adapter", lambda: Adapter())
     monkeypatch.setattr(auditor, "retrieve", lambda *_args, **_kwargs: [])
     monkeypatch.setattr(auditor, "build_review_handoff", capture_handoff)
-    result = auditor.audit_contract({}, "第一条 关联方提供服务。")
+    result = auditor.audit_contract({}, "第一条 关联方提供服务。",
+                                    retrieval_context=RetrievalContext(_build_retrieval_snapshot((), 0)))
     assert len(result["risks"]) == 1
     assert result["risks"][0]["original_text_verified"] is True
     assert result["risks"][0]["tier"] == "red"
@@ -213,7 +218,8 @@ def test_confidentiality_dimension_runs_legal_agent(monkeypatch):
 
     monkeypatch.setattr(auditor, "_agent_audit", fake_agent)
 
-    auditor.audit_contract({}, "合同正文", dimensions=["confidentiality"])
+    auditor.audit_contract({}, "合同正文", dimensions=["confidentiality"],
+                           retrieval_context=RetrievalContext(_build_retrieval_snapshot((), 0)))
 
     assert calls == ["legal"]
 
@@ -262,7 +268,8 @@ def test_truncated_model_output_is_rejected(monkeypatch):
 def test_auditor_reports_agent_and_grounding_timings(monkeypatch):
     monkeypatch.setattr(auditor, "_agent_audit", lambda *_args, **_kwargs: auditor.AgentAuditResult([], [], 1, 1))
 
-    result = auditor.audit_contract({}, "sensitive contract body", contract_id=42)
+    result = auditor.audit_contract({}, "sensitive contract body", contract_id=42,
+                                    retrieval_context=RetrievalContext(_build_retrieval_snapshot((), 0)))
 
     assert set(result["timings"]) == {
         "legal_agent_ms",
@@ -372,7 +379,8 @@ def test_audit_contract_runs_secondary_after_grounding_and_conflict_detection(mo
     monkeypatch.setattr(auditor, "get_llm_adapter", lambda: Adapter())
 
     result = auditor.audit_contract(
-        {}, "第一条 验收后十日内付款。", dimensions=["legal"]
+        {}, "第一条 验收后十日内付款。", dimensions=["legal"],
+        retrieval_context=RetrievalContext(_build_retrieval_snapshot((), 0)),
     )
 
     assert len(result["risks"]) == 1
@@ -433,7 +441,8 @@ def test_rejected_secondary_candidate_does_not_leave_candidate_quality_issue(mon
     monkeypatch.setattr(auditor, "get_llm_adapter", lambda: Adapter())
 
     result = auditor.audit_contract(
-        {}, "第一条 验收后十日内付款。", dimensions=["legal"]
+        {}, "第一条 验收后十日内付款。", dimensions=["legal"],
+        retrieval_context=RetrievalContext(_build_retrieval_snapshot((), 0)),
     )
 
     assert result["risks"] == []

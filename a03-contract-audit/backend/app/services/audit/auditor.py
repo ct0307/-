@@ -82,7 +82,8 @@ from app.services.audit.window_repository import SqlAlchemyWindowCheckpoint
 from app.services.rag.contract_structure import build_contract_windows
 from app.services.rag.query_executor import execute_query_plan
 from app.services.rag.query_planner import plan_claim, rewrite_evidence_query
-from app.services.rag.retriever import retrieve
+from app.services.rag.retriever import capture_retrieval_snapshot, retrieve
+from app.services.rag.snapshot import RetrievalContext
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -119,6 +120,8 @@ def audit_contract(
     clock: Callable[[], float] = time.monotonic,
     progress_callback: ProgressCallback | None = None,
     legal_as_of: date | None = None,
+    legal_as_of_source: str = 'unknown',
+    retrieval_context: RetrievalContext | None = None,
 ) -> dict:
     """多智能体主从协同审查。dimensions 为空/None 时全量审查。"""
     all_risks: list[dict] = []
@@ -126,9 +129,15 @@ def audit_contract(
     planned = completed = 0
     canonical_dimensions = _canonical_dimensions(dimensions)
     _dimension_instruction(canonical_dimensions)
-    from app.services.rag.revision import current_knowledge_revision
-    knowledge_revision = current_knowledge_revision(db) if db is not None else 0
-    identity = runtime_identity(contract_text, knowledge_revision=knowledge_revision)
+    if retrieval_context is None:
+        retrieval_context = RetrievalContext(capture_retrieval_snapshot(db), legal_as_of)
+    if retrieval_context is not None:
+        legal_as_of = retrieval_context.legal_as_of
+    identity = runtime_identity(
+        contract_text,
+        knowledge_revision=retrieval_context.revision if retrieval_context is not None else None,
+        legal_as_of=legal_as_of, legal_as_of_source=legal_as_of_source,
+    )
     budget = AuditBudget(max_calls=settings.AUDIT_MAX_MODEL_CALLS, max_tokens=settings.AUDIT_MAX_TOKEN_BUDGET)
     def adapter_factory():
         adapter = BudgetAdapter(get_llm_adapter(), budget)
@@ -198,6 +207,8 @@ def audit_contract(
             window_completed_callback=report_window_complete,
             stage_callback=report_review_stage,
             legal_as_of=legal_as_of,
+            legal_as_of_source=legal_as_of_source,
+            retrieval_context=retrieval_context,
             adapter_factory=adapter_factory,
             run_fingerprint=identity['fingerprint'],
         )
@@ -229,6 +240,8 @@ def audit_contract(
         dimensions=canonical_dimensions,
         contract_type=contract_type,
         legal_as_of=legal_as_of,
+        legal_as_of_source=legal_as_of_source,
+        retrieval_context=retrieval_context,
     )
     all_risks.extend(deterministic_risks)
     all_issues.extend(deterministic_issues)
@@ -509,6 +522,8 @@ def _agent_audit(
     legal_as_of: date | None = None,
     adapter_factory: Callable | None = None,
     run_fingerprint: str = '',
+    retrieval_context: RetrievalContext | None = None,
+    legal_as_of_source: str = 'unknown',
 ) -> AgentAuditResult:
     """单个 Agent 的窗口审查、原文核验和逐项 RAG 依据校验。"""
     agent_started = time.perf_counter()
@@ -530,6 +545,7 @@ def _agent_audit(
             contract_type=contract_type,
             dimensions=selected_dimensions,
             as_of=legal_as_of,
+            **({'snapshot': retrieval_context.snapshot} if retrieval_context is not None else {}),
         ):
             key = item["source"] + item["content"][:20]
             if key not in seen:
@@ -754,6 +770,8 @@ def _agent_audit(
         contract_type=contract_type,
         dimensions=selected_dimensions,
         legal_as_of=legal_as_of,
+        legal_as_of_source=legal_as_of_source,
+        retrieval_context=retrieval_context,
     )
     grounded = _deduplicate_grounded_risks(grounded)
     if timings is not None:
@@ -852,6 +870,8 @@ def _deterministic_audit(
     dimensions: list[str],
     contract_type: str,
     legal_as_of: date | None = None,
+    retrieval_context: RetrievalContext | None = None,
+    legal_as_of_source: str = 'unknown',
 ) -> tuple[list[dict], list[ReviewIssue]]:
     windows = build_contract_windows(contract_text, max_chars=8000)
     risks: list[dict] = []
@@ -879,6 +899,8 @@ def _deterministic_audit(
         contract_type=contract_type,
         dimensions=dimensions,
         legal_as_of=legal_as_of,
+        legal_as_of_source=legal_as_of_source,
+        retrieval_context=retrieval_context,
     )
     issues: list[ReviewIssue] = []
     for risk in grounded:
@@ -902,21 +924,33 @@ def _ground_risks(
     contract_type: str = "",
     dimensions: list[str] | None = None,
     legal_as_of: date | None = None,
+    retrieval_context: RetrievalContext | None = None,
+    legal_as_of_source: str = 'unknown',
 ) -> list[dict]:
     """为每条候选风险独立检索，只保留作用域可信的候选依据。"""
+    if retrieval_context is not None:
+        legal_as_of = retrieval_context.legal_as_of
+    retrieval_metadata = {
+        'knowledge_revision': retrieval_context.revision if retrieval_context is not None else None,
+        'knowledge_revision_source': 'captured_snapshot' if retrieval_context is not None else 'unavailable',
+        'legal_as_of': legal_as_of.isoformat() if legal_as_of is not None else None,
+        'legal_as_of_source': legal_as_of_source,
+    }
     for risk in risks:
         claim = _claim_for_grounding(risk, dimensions or [])
         plan = plan_claim(claim, contract_type=contract_type)
 
         def search(query):
-            return retrieve(
+            sources = retrieve(
                 query.text,
                 top_k=3,
                 contract_type=query.contract_type,
                 dimensions=dimensions or list(query.dimensions),
                 as_of=legal_as_of,
                 allow_exact=query.kind == "exact_reference",
+                **({'snapshot': retrieval_context.snapshot} if retrieval_context is not None else {}),
             )
+            return [{**source, **retrieval_metadata} for source in sources]
 
         execution = execute_query_plan(
             plan,
@@ -927,7 +961,7 @@ def _ground_risks(
         selected_sources = list(execution.sources)
         selected_validation = execution.validation
         risk["retrieval_attempts"] = [
-            attempt.as_dict(attempt=index)
+            {**attempt.as_dict(attempt=index), **retrieval_metadata}
             for index, attempt in enumerate(execution.attempts, start=1)
         ]
         reliable_sources = [
@@ -982,6 +1016,7 @@ def _ground_risks(
         risk["support_validation_reason_code"] = validation.reason_code
         risk["support_validation_mode"] = validation.mode
         trace = dict(risk.get("decision_trace") or {})
+        trace['retrieval_context'] = retrieval_metadata
         trace["evidence_validation"] = {
             "mode": validation.mode,
             "version": validation.version,

@@ -40,11 +40,12 @@ from app.llm.base import LLMError
 from app.llm.factory import get_embedding_adapter
 from app.models.models import KnowledgeChunk, LegalArticle, LegalSource
 from app.services.rag.trust import approval_fingerprint, reference_sources
-from app.services.rag.revision import bump_knowledge_revision, current_knowledge_revision
+from app.services.rag.revision import bump_knowledge_revision, lock_knowledge_revision
 from app.services.rag.legal_sources import chinese_number_to_int, int_to_chinese_number
 from app.services.rag.reranker import get_reranker
 from app.services.rag.snapshot import RetrievalSnapshot, SnapshotStore
 from app.services.rag.applicability import assess_applicability
+from app.services.rag.bm25 import PositiveBM25Okapi
 
 log = get_logger("rag")
 
@@ -144,11 +145,9 @@ def _load_docs_uncached() -> tuple[tuple, ...]:
         db.close()
 
 
-def _build_retrieval_snapshot(db: Session, revision: int) -> RetrievalSnapshot:
-    from rank_bm25 import BM25Okapi
-
-    docs = _load_docs_from_session(db)
-    bm25 = BM25Okapi([_tokenize(doc[1]) for doc in docs]) if docs else None
+def _build_retrieval_snapshot(docs: tuple[tuple, ...], revision: int) -> RetrievalSnapshot:
+    """只对已复制的数据构建索引，不持有数据库事务或 ORM 行。"""
+    bm25 = PositiveBM25Okapi([_tokenize(doc[1]) for doc in docs]) if docs else None
     vector_ids: list[int] = []
     vectors: list[np.ndarray] = []
     expected_model = _configured_embedding_model()
@@ -183,23 +182,40 @@ def _build_retrieval_snapshot(db: Session, revision: int) -> RetrievalSnapshot:
     )
 
 
+def capture_retrieval_snapshot(db: Session | None = None) -> RetrievalSnapshot:
+    """在独立短事务中捕获同一修订的数据，再在锁外计算完整索引。"""
+    snapshot_db = Session(bind=db.get_bind()) if db is not None else SessionLocal()
+    try:
+        with snapshot_db.begin():
+            revision = lock_knowledge_revision(snapshot_db)
+            docs = _load_docs_from_session(snapshot_db)
+    finally:
+        snapshot_db.close()
+    return _build_retrieval_snapshot(docs, revision)
+
+
 def _get_retrieval_snapshot() -> RetrievalSnapshot:
     db = SessionLocal()
     try:
-        revision = current_knowledge_revision(db)
-        identity = (
-            db.get_bind(),
-            revision,
-            settings.EMBED_BACKEND.lower(),
-            _configured_embedding_model(),
-            settings.EMBED_DIM,
-        )
-        return _snapshot_store.get(
-            identity,
-            lambda: _build_retrieval_snapshot(db, revision),
-        )
+        with db.begin():
+            revision = lock_knowledge_revision(db)
+            identity = (
+                db.get_bind(),
+                revision,
+                settings.EMBED_BACKEND.lower(),
+                _configured_embedding_model(),
+                settings.EMBED_DIM,
+            )
+            cached = _snapshot_store.get_if_present(identity)
+            if cached is not None:
+                return cached
+            docs = _load_docs_from_session(db)
     finally:
         db.close()
+    return _snapshot_store.get(
+        identity,
+        lambda: _build_retrieval_snapshot(docs, revision),
+    )
 
 
 def retrieve(
@@ -211,6 +227,7 @@ def retrieve(
     categories: list[str] | None = None,
     as_of: date | None = None,
     allow_exact: bool = True,
+    snapshot: RetrievalSnapshot | None = None,
 ) -> list[dict]:
     """检索相关依据条目 [{content, source, score}]。
 
@@ -219,13 +236,15 @@ def retrieve(
     避免合同自身的“第X条”编号被当作法条引用劫持检索）。
     """
     plan = build_query_plan(query)
-    snapshot: RetrievalSnapshot | None = None
-    try:
-        snapshot = _get_retrieval_snapshot()
+    if snapshot is not None:
         rows = snapshot.docs
-    except Exception as exc:
-        log.warning("rag.snapshot_unavailable", error_type=type(exc).__name__)
-        rows = _load_docs_uncached()
+    else:
+        try:
+            snapshot = _get_retrieval_snapshot()
+            rows = snapshot.docs
+        except Exception as exc:
+            log.warning("rag.snapshot_unavailable", error_type=type(exc).__name__)
+            rows = _load_docs_uncached()
 
     if not rows:
         results = _keyword_search(plan.expanded_query, top_k)
@@ -801,18 +820,26 @@ def _validate_vectors(
     """校验整批 embedding 数量、数值和维度，返回统一维度。"""
     if len(vectors) != expected_count:
         raise LLMError(
-            f"embedding 返回数量不一致：expected={expected_count}, actual={len(vectors)}"
+            f"embedding 返回数量不一致：expected={expected_count}, actual={len(vectors)}",
+            code="EMBEDDING_COUNT_MISMATCH", retryable=False,
         )
     parsed = [_coerce_vector(value) for value in vectors]
     if any(vector is None for vector in parsed):
-        raise LLMError("embedding 返回了空值、非数值或非有限向量")
+        raise LLMError(
+            "embedding 返回了空值、非数值或非有限向量",
+            code="EMBEDDING_INVALID_VECTOR", retryable=False,
+        )
     dimensions = {vector.size for vector in parsed if vector is not None}
     if len(dimensions) != 1:
-        raise LLMError("embedding 返回向量维度不一致")
+        raise LLMError(
+            "embedding 返回向量维度不一致",
+            code="EMBEDDING_DIMENSION_MISMATCH", retryable=False,
+        )
     dimension = dimensions.pop()
     if expected_dimension is not None and dimension != expected_dimension:
         raise LLMError(
-            f"embedding 返回维度与配置不一致：expected={expected_dimension}, actual={dimension}"
+            f"embedding 返回维度与配置不一致：expected={expected_dimension}, actual={dimension}",
+            code="EMBEDDING_DIMENSION_MISMATCH", retryable=False,
         )
     return dimension
 
@@ -901,14 +928,14 @@ def _rrf_fuse(rank_maps: list[dict[int, int]]) -> list[tuple[int, float]]:
 def _get_bm25_index(docs: list[tuple]):
     """构建/复用 BM25 索引。文档 ID 或正文变化时重建。"""
     global _bm25_cache
-    from rank_bm25 import BM25Okapi
-
     fingerprint = _docs_fingerprint(docs)
-    if _bm25_cache and _bm25_cache["fingerprint"] == fingerprint:
-        return _bm25_cache["bm25"], _bm25_cache["doc_ids"]
+    # 缓存仅整体替换；持有同一局部引用，避免并发替换后读到其它语料的索引或 ID。
+    cached = _bm25_cache
+    if cached and cached["fingerprint"] == fingerprint:
+        return cached["bm25"], cached["doc_ids"]
 
     corpus = [_tokenize(d[1]) for d in docs]
-    bm25 = BM25Okapi(corpus)
+    bm25 = PositiveBM25Okapi(corpus)
     doc_ids = [d[0] for d in docs]
     _bm25_cache = {"fingerprint": fingerprint, "bm25": bm25, "doc_ids": doc_ids}
     log.info("rag.bm25_index_built", docs=len(docs))
@@ -1012,6 +1039,7 @@ def index_documents(chunks: list[dict], db: Session | None = None) -> int:
     db = db or SessionLocal()
     try:
         rows = prepare_documents(chunks)
+        lock_knowledge_revision(db, write=True)
         for row in rows:
             db.add(row)
         bump_knowledge_revision(db)
@@ -1064,17 +1092,16 @@ def prepare_documents(
     if missing_indexes:
         adapter = get_embedding_adapter()
         generated = adapter.embed([embedding_inputs[index] for index in missing_indexes])
-        _validate_vectors(generated, len(missing_indexes))
+        _validate_vectors(
+            generated, len(missing_indexes), expected_dimension=settings.EMBED_DIM,
+        )
         for index, vector in zip(missing_indexes, generated):
-            if signatures[index] and len(vector) != settings.EMBED_DIM:
-                raise LLMError(
-                    "embedding 返回维度与配置不一致："
-                    f"expected={settings.EMBED_DIM}, actual={len(vector)}"
-                )
             vectors[index] = vector
 
     complete_vectors = [vector for vector in vectors if vector is not None]
-    dimension = _validate_vectors(complete_vectors, len(chunks))
+    dimension = _validate_vectors(
+        complete_vectors, len(chunks), expected_dimension=settings.EMBED_DIM,
+    )
     return [
         _knowledge_row(
             chunk,

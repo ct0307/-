@@ -18,9 +18,16 @@ QueryKind = Literal[
     "absence_requirement",
 ]
 
-_ARTICLE_REFERENCE_RE = re.compile(
-    r"《[^》]{2,80}》第[一二三四五六七八九十百千万零〇两\d]+条"
+_ARTICLE_NUMBER = (
+    r"[一二三四五六七八九十百千万零〇两\d]+条"
     r"(?:之[一二三四五六七八九十\d]+)?"
+)
+_ARTICLE_REFERENCE_RE = re.compile(
+    rf"(?P<title>《[^》]{{2,80}}》)\s*(?P<article>第{_ARTICLE_NUMBER})"
+)
+_CONTINUED_ARTICLE_RE = re.compile(
+    r"\s*(?:[、，,；;]\s*(?:(?:以及|及|和|与)\s*)?|(?:以及|及|和|与)\s*)"
+    rf"(?P<article>第?{_ARTICLE_NUMBER})"
 )
 
 _CONTROLLED_REWRITE_SUFFIXES: dict[QueryKind, str] = {
@@ -66,7 +73,7 @@ def plan_claim(
         claim.consequence,
         claim.quote,
     )
-    references = tuple(dict.fromkeys(_ARTICLE_REFERENCE_RE.findall(context)))
+    references = _explicit_article_references(context)
     normal_candidates: tuple[tuple[QueryKind, str], ...] = (
         (
             "legal_issue",
@@ -89,7 +96,7 @@ def plan_claim(
         ),
     )
     if references:
-        candidates = (("exact_reference", " ".join(references)),)
+        candidates = tuple(("exact_reference", reference) for reference in references)
     elif claim.missing_information:
         candidates = ((
             "absence_requirement",
@@ -117,6 +124,20 @@ def plan_claim(
             dimensions=dimensions,
         ))
     return EvidenceQueryPlan(claim_id=claim.claim_id, queries=tuple(queries))
+
+
+def _explicit_article_references(context: str) -> tuple[str, ...]:
+    """同一书名可限定紧随其后的并列条号；遇到正文或新书名即停止继承。"""
+    references: list[str] = []
+    for match in _ARTICLE_REFERENCE_RE.finditer(context):
+        title = match.group("title")
+        references.append(title + match.group("article"))
+        position = match.end()
+        while continuation := _CONTINUED_ARTICLE_RE.match(context, position):
+            article = continuation.group("article")
+            references.append(title + (article if article.startswith("第") else "第" + article))
+            position = continuation.end()
+    return tuple(dict.fromkeys(references))
 
 
 def rewrite_evidence_query(

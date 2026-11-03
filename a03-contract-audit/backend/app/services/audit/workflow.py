@@ -1,5 +1,6 @@
 """有界复查与保守主风险归并；模型意见不能提升证据可信度。"""
 from dataclasses import dataclass, field, replace
+from datetime import date
 import hashlib
 import json
 import re
@@ -14,7 +15,10 @@ from app.llm.base import ChatOptions, LLMError
 WORKFLOW_VERSION = 'workflow-v1'
 
 
-def runtime_identity(contract_text: str, *, knowledge_revision: int = 0) -> dict:
+def runtime_identity(
+    contract_text: str, *, knowledge_revision: int | None = None,
+    legal_as_of: date | None = None, legal_as_of_source: str = 'unknown',
+) -> dict:
     from app.core.config import settings
     root = Path(__file__).resolve().parent
     sources = {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
@@ -25,7 +29,10 @@ def runtime_identity(contract_text: str, *, knowledge_revision: int = 0) -> dict
         'AUDIT_MAX_MODEL_CALLS', 'AUDIT_MAX_TOKEN_BUDGET', 'AUDIT_DIRECTED_MAX_CALLS')}
     identity = dict(version=WORKFLOW_VERSION, contract_hash=fingerprint(contract_text),
                     source_hash=fingerprint(sources), configuration=configuration,
-                    endpoint_hash=fingerprint(settings.LLM_BASE_URL), knowledge_revision=knowledge_revision)
+                    endpoint_hash=fingerprint(settings.LLM_BASE_URL), knowledge_revision=knowledge_revision,
+                    knowledge_revision_source='captured_snapshot' if knowledge_revision is not None else 'unavailable',
+                    legal_as_of=legal_as_of.isoformat() if legal_as_of is not None else None,
+                    legal_as_of_source=legal_as_of_source)
     identity['fingerprint'] = fingerprint(identity)
     return identity
 

@@ -11,6 +11,8 @@ from app.db.session import Base
 from app.llm.base import LLMError, LLMResponse
 from app.models.models import AuditBatch, AuditBatchItem, Contract, User
 from app.services.audit import auditor
+from app.services.rag.retriever import _build_retrieval_snapshot
+from app.services.rag.snapshot import RetrievalContext
 from app.services.audit.progress import publish_progress
 from app.services.audit.review_pipeline import (
     NullWindowCheckpoint,
@@ -183,6 +185,7 @@ def test_audit_enters_review_before_first_model_and_only_completed_windows_raise
     result = auditor.audit_contract(
         {}, "第一条 合同正文", dimensions=["legal"],
         progress_callback=lambda value, stage: reports.append((value, stage)),
+        retrieval_context=RetrievalContext(_build_retrieval_snapshot((), 0)),
     )
 
     assert reports == [

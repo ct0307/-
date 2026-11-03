@@ -1,4 +1,6 @@
 from app.llm.base import LLMResponse
+from app.services.rag.retriever import _build_retrieval_snapshot
+from app.services.rag.snapshot import RetrievalContext
 
 
 def test_detects_blank_payment_terms_and_personal_injury_waiver_from_pdf_text():
@@ -85,7 +87,8 @@ def test_deterministic_risk_is_published_with_exact_source_when_model_finds_none
     monkeypatch.setattr(auditor, "get_llm_adapter", lambda: Adapter())
     monkeypatch.setattr(auditor, "retrieve", lambda *_args, **_kwargs: [])
 
-    result = auditor.audit_contract({}, text, dimensions=["payment"])
+    result = auditor.audit_contract({}, text, dimensions=["payment"],
+                                    retrieval_context=RetrievalContext(_build_retrieval_snapshot((), 0)))
 
     risk = next(item for item in result["risks"] if item["category"] == "付款日期及方式缺失")
     assert risk["original_text"] in text
@@ -121,7 +124,8 @@ def test_model_and_deterministic_match_is_published_once(monkeypatch):
     monkeypatch.setattr(auditor, "get_llm_adapter", lambda: Adapter())
     monkeypatch.setattr(auditor, "retrieve", lambda *_args, **_kwargs: [])
 
-    result = auditor.audit_contract({}, text, dimensions=["payment"])
+    result = auditor.audit_contract({}, text, dimensions=["payment"],
+                                    retrieval_context=RetrievalContext(_build_retrieval_snapshot((), 0)))
     matching = [
         risk
         for risk in result["risks"]

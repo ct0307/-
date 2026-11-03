@@ -3,6 +3,8 @@ from datetime import date
 from unittest.mock import patch
 
 from app.services.audit import auditor
+from app.services.rag.retriever import _build_retrieval_snapshot
+from app.services.rag.snapshot import RetrievalContext
 
 
 def _risk(category: str, original_text: str, basis: str = "模型自报依据") -> dict:
@@ -42,7 +44,8 @@ class RagGroundingTests(unittest.TestCase):
 
     def test_selected_dimension_skips_unrelated_agent(self):
         with patch.object(auditor, "_agent_audit", return_value=auditor.AgentAuditResult([], [], 1, 1)) as agent_audit:
-            auditor.audit_contract({}, "合同正文", dimensions=["payment"])
+            auditor.audit_contract({}, "合同正文", dimensions=["payment"],
+                                   retrieval_context=RetrievalContext(_build_retrieval_snapshot((), 0)))
 
         called_roles = [call.args[0] for call in agent_audit.call_args_list]
         self.assertEqual(called_roles, ["finance"])

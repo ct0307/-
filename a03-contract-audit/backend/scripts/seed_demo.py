@@ -27,6 +27,7 @@ from app.models.models import (
     KnowledgeChunk, LLMCallLog, LookupItem, Rectification, Risk, User,
 )
 from app.services.rag.retriever import controlled_seed_scope
+from app.services.rag.revision import bump_knowledge_revision, lock_knowledge_revision
 from sqlalchemy.orm import Session
 
 
@@ -414,6 +415,8 @@ def seed_contracts_and_risks(db, uploader: User) -> tuple[int, int]:
 
 def seed_knowledge(db) -> int:
     added = 0
+    changed = False
+    lock_knowledge_revision(db, write=True)
     for category, source, content in _KNOWLEDGE:
         scope_metadata = controlled_seed_scope(category, source)
         exists = (
@@ -422,13 +425,22 @@ def seed_knowledge(db) -> int:
             .first()
         )
         if exists:
-            exists.scope_mode = scope_metadata["scope_mode"]
-            exists.applicable_contract_types = json.dumps(
+            if exists.scope_mode == 'manual_only':
+                continue
+            contract_types = json.dumps(
                 scope_metadata["applicable_contract_types"], ensure_ascii=False
             )
-            exists.applicable_dimensions = json.dumps(
+            dimensions = json.dumps(
                 scope_metadata["applicable_dimensions"], ensure_ascii=False
             )
+            changed = changed or (
+                exists.scope_mode != scope_metadata['scope_mode']
+                or exists.applicable_contract_types != contract_types
+                or exists.applicable_dimensions != dimensions
+            )
+            exists.scope_mode = scope_metadata['scope_mode']
+            exists.applicable_contract_types = contract_types
+            exists.applicable_dimensions = dimensions
             continue
         db.add(KnowledgeChunk(
             category=category,
@@ -444,6 +456,8 @@ def seed_knowledge(db) -> int:
             ),
         ))
         added += 1
+    if added or changed:
+        bump_knowledge_revision(db)
     db.commit()
     return added
 
