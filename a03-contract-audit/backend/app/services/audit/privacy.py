@@ -4,10 +4,7 @@ import re
 import secrets
 from dataclasses import replace
 
-from app.services.sensitive_data import _PATTERNS
-
-_LABEL_START = re.compile(r'(联系人|姓名|联系地址|通讯地址|住所地|开户行|甲方|乙方)\s*[:：][ \t]*')
-_VALUE_BOUNDARY = re.compile(r'[\r\n，,。；;"<>]')
+from app.services.sensitive_data import iter_sensitive_spans, party_identity_value
 
 
 def _map_strings(value, transform):
@@ -38,18 +35,10 @@ def _letters(index):
 
 
 def _collect_fragments(text, fragments):
-    for pattern in _PATTERNS:
-        for match in pattern.finditer(text):
-            fragment = match.group()
-            label = re.match(r'^(联系人|姓名|联系地址|通讯地址|住所地|开户行|甲方|乙方)\s*[:：]\s*(.+)$', fragment)
-            fragments[fragment] = label[1] if label else '字段'
-    # 按下一个标签或标点截断，避免同行多个字段合并后遗漏裸值的重复位置。
-    labels = list(_LABEL_START.finditer(text))
-    for index, match in enumerate(labels):
-        end = min(match.end() + 80, labels[index + 1].start() if index + 1 < len(labels) else len(text))
-        candidate = _VALUE_BOUNDARY.split(text[match.end():end].lstrip(), maxsplit=1)[0].strip()
-        if candidate:
-            fragments.setdefault(candidate, match[1])
+    for span in iter_sensitive_spans(text):
+        fragments.setdefault(text[span.start:span.end], span.label)
+        # 裸值也建立请求级映射，覆盖后续窗口或同一正文中的重复引用。
+        fragments.setdefault(text[span.value_start:span.end], span.label)
     return text
 
 
@@ -62,8 +51,10 @@ class AuditPrivacyAdapter:
         _collect_fragments(context, self._known_fragments)
         for key, label in (('party_a', '甲方'), ('party_b', '乙方')):
             value = (elements or {}).get(key)
-            if isinstance(value, str) and len(value.strip()) >= 2:
-                self._known_fragments.setdefault(value.strip(), label)
+            if isinstance(value, str):
+                identity = party_identity_value(value)
+                if len(identity) >= 2:
+                    self._known_fragments.setdefault(identity, label)
 
     def chat(self, system, user, *, temperature=0.2, options=None):
         inputs = [_decode_input(system), _decode_input(user)]
