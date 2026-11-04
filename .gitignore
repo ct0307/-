@@ -51,3 +51,9 @@ a03-contract-audit/outputs/
 /a03-contract-audit/.superpowers/
 /ppt_work/
 /gitinfo.txt
+
+# 本地生成缓存、Python字节码及验收产物
+/.cache/
+/.slidep/
+/__pycache__/
+/outputs/
