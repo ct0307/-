@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { actOnHandoff, getHandoffs, type Handoff } from '@/api/handoffs'
 
+const props = withDefaults(defineProps<{ active?: boolean }>(), { active: true })
 const rows = ref<Handoff[]>([])
 const state = ref('')
 const loading = ref(false)
 const error = ref('')
 const keyword = ref('')
 const labels = { draft: '待提交', submitted: '待法务接收', accepted: '已接收', returned: '已退回' }
-const visibleRows = computed(() => rows.value.filter(row => row.filename.includes(keyword.value)).slice(0, 20))
+const matchingRows = computed(() => rows.value.filter(row => row.filename.toLocaleLowerCase().includes(keyword.value.trim().toLocaleLowerCase())))
+const visibleRows = computed(() => matchingRows.value.slice(0, 20))
 const emit = defineEmits<{ review: [row: Handoff] }>()
 async function load() {
   loading.value = true
@@ -34,7 +36,7 @@ async function act(row: Handoff, action: 'submit' | 'accept' | 'return') {
   catch (e) { ElMessage.error(e instanceof Error ? e.message : '操作失败，请刷新后重试') }
   finally { loading.value = false }
 }
-onMounted(load)
+watch(() => props.active, active => { if (active) void load() }, { immediate: true })
 </script>
 
 <template>
@@ -45,6 +47,7 @@ onMounted(load)
     <p v-else-if="!rows.length && !loading" class="queue-empty" role="status">{{ state === 'NO_AUTH_SCOPE' ? '暂无授权部门，请联系管理员配置' : '暂无待交接合同。上传并确认后，可在此提交或接收。' }}</p>
     <template v-else>
       <el-input v-model="keyword" placeholder="搜索交接合同" clearable aria-label="搜索交接合同" />
+      <p v-if="!loading && !matchingRows.length" class="queue-empty" role="status">未找到匹配合同。<el-button link aria-label="清空交接搜索" @click="keyword = ''">清空搜索</el-button></p>
       <div class="queue-rows">
         <article v-for="row in visibleRows" :key="row.contract_id" class="queue-row">
           <div><b>{{ row.filename }}</b><p>{{ row.department }} · {{ labels[row.state] }}<span v-if="row.assigned_to"> · 接收人编号 {{ row.assigned_to }}</span></p><p v-if="row.reason">退回说明：{{ row.reason }}</p></div>
@@ -56,7 +59,7 @@ onMounted(load)
           </div>
         </article>
       </div>
-      <p v-if="rows.length > 20" class="hint">显示前 20 条匹配合同，可输入名称缩小范围。</p>
+      <p v-if="matchingRows.length > 20" class="hint">显示前 20 条匹配合同，共 {{ matchingRows.length }} 条，可输入名称缩小范围。</p>
     </template>
   </el-card>
 </template>

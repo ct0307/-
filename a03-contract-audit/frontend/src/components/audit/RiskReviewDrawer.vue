@@ -9,7 +9,7 @@ import { getContractDocument } from '@/api/contract'
 import type { RiskOut } from '@/api/types'
 import { chatWithRisk } from '@/api/chat'
 import { useRiskChat } from '@/composables/useRiskChat'
-import { isEvidenceVerified, relationEvidenceMeta, riskEvidenceMeta, validationModeLabel } from '@/utils/risk-evidence'
+import { isEvidenceVerified, relationEvidenceMeta, riskEvidenceMeta } from '@/utils/risk-evidence'
 import { applicabilityMeta, ruleStatusMeta } from '@/utils/audit-trace'
 import { useAuthStore } from '@/stores/auth'
 import { originalTextLocated, riskReviewGuidance } from '@/utils/professional-review'
@@ -143,6 +143,7 @@ function scrollToBottom() {
 }
 
 function onEnter(e: KeyboardEvent) {
+  if (e.isComposing || e.keyCode === 229) return
   if (!e.shiftKey) {
     e.preventDefault()
     sendMessage()
@@ -264,42 +265,23 @@ function onEnter(e: KeyboardEvent) {
         </div>
       </section>
 
-      <details :key="`trace-${risk.id}-${modelValue}`" class="review-details technical-details">
-        <summary>技术核验与检索记录</summary>
-        <p class="rd-subtle">以下保留系统原始记录，供追溯核验过程。</p>
-        <p class="rd-text">完整问题说明：{{ risk.risk_reason || '未记录' }}</p>
-        <p v-if="risk.support_validation_reason" class="rd-validation-note">支持关系校验：{{ risk.support_validation_reason }}（{{ risk.support_validator_version }}）</p>
-        <p v-else class="rd-validation-note">验证器版本：{{ risk.support_validator_version || '未记录' }}</p>
-        <p class="rd-validation-note">核验方式：{{ validationModeLabel(risk.support_validation_mode) }}</p>
-        <p class="rd-validation-note">核验阶段：{{ risk.support_validation_failed_stage || '未记录' }} · 原因码：{{ risk.support_validation_reason_code || '未记录' }}</p>
-        <p v-if="risk.applicability_reason_codes?.length" class="rd-validation-note">适用性原因码：{{ risk.applicability_reason_codes.join('、') }}</p>
-        <p v-if="risk.decision_trace?.reason_codes?.length" class="rd-validation-note">决策原因码：{{ risk.decision_trace.reason_codes.join('、') }}</p>
-        <p v-if="risk.secondary_review_reason" class="rd-validation-note">二次复核记录：{{ risk.secondary_review_reason }}</p>
-        <section v-if="risk.rule_executions?.length" class="rd-block technical-section">
-          <h4>规则核验</h4>
-          <div v-for="(rule, i) in risk.rule_executions" :key="`${rule.rule_id || 'rule'}-${i}`">
-            <div class="trace-row">
-              <span>{{ rule.rule_id || '规则' }}<small v-if="rule.rule_version"> · {{ rule.rule_version }}</small></span>
-              <el-tag :type="ruleStatusMeta(rule.status).type" size="small">{{ ruleStatusMeta(rule.status).label }}</el-tag>
-            </div>
-            <p v-if="rule.reason_code" class="rd-subtle">原因码：{{ rule.reason_code }}</p>
-            <p v-if="rule.calculation" class="rd-text">{{ rule.calculation }}</p>
+      <details v-if="risk.retrieval_attempts?.some(attempt => attempt.evidence_relations?.length)" :key="`sources-${risk.id}-${modelValue}`" class="review-details candidate-evidence">
+        <summary>查看候选依据</summary>
+        <p class="rd-validation-note">以下资料为检索候选，是否支持本条风险仍需结合来源、适用时点与合同内容核对。</p>
+        <template v-for="(attempt, attemptIndex) in risk.retrieval_attempts" :key="attemptIndex">
+          <div v-for="(relation, i) in attempt.evidence_relations || []" :key="i" class="rag-source-card">
+            <div class="rag-source-head"><span class="rag-tag">{{ relation.source?.source || '候选资料' }}</span><el-tag size="small" :type="relationEvidenceMeta(relation, risk).type">{{ relationEvidenceMeta(relation, risk).label }}</el-tag></div>
+            <p v-if="relation.source?.content" class="rag-content">{{ relation.source.content }}</p>
+            <p class="rag-content">{{ relation.reason || '尚未说明这份资料与风险的关系，请人工核对。' }}</p>
           </div>
-        </section>
-        <section v-if="risk.retrieval_attempts?.length" class="rd-block technical-section candidate-evidence">
-          <h4>检索候选与核验记录</h4>
-          <p class="rd-validation-note">检索命中需逐条核验。只有通过当前验证规则的资料可作为已核验依据，其余资料需人工复核。</p>
-          <div v-for="(attempt, attemptIndex) in risk.retrieval_attempts" :key="attemptIndex">
-            <p class="rd-subtle">检索轮次：{{ attempt.attempt || attemptIndex + 1 }} · 候选状态：{{ attempt.candidate_match_status || '未记录' }} · 支持状态：{{ attempt.support_status || '未记录' }}</p>
-            <p v-if="attempt.source_ids?.length" class="rd-subtle">来源编号：{{ attempt.source_ids.join('、') }}</p>
-            <div v-for="(relation, i) in attempt.evidence_relations || []" :key="i" class="rag-source-card">
-              <div class="rag-source-head"><span class="rag-tag">{{ relation.source?.source || '候选来源' }} · {{ relation.source?.evidence_id || relation.source?.chunk_id || relation.source?.id || '未编号' }}</span><el-tag size="small" :type="relationEvidenceMeta(relation, risk).type">{{ relationEvidenceMeta(relation, risk).label }}</el-tag></div>
-              <p v-if="relation.source?.content" class="rag-content">{{ relation.source.content }}</p>
-              <p class="rag-content">{{ relation.reason || '尚未完成支持关系核验' }}</p>
-              <p class="rd-subtle">阶段：{{ relation.failed_stage || '未记录' }} · 原因码：{{ relation.reason_code || '未记录' }} · 版本：{{ relation.validator_version || '未记录' }}</p>
-            </div>
-          </div>
-        </section>
+        </template>
+      </details>
+      <details v-if="risk.rule_executions?.length" class="review-details">
+        <summary>规则核验</summary>
+        <div v-for="(rule, i) in risk.rule_executions" :key="`${rule.rule_id || 'rule'}-${i}`" class="rag-source-card">
+          <div class="trace-row"><span>{{ rule.rule_id || '规则核验' }}</span><el-tag :type="ruleStatusMeta(rule.status).type" size="small">{{ ruleStatusMeta(rule.status).label }}</el-tag></div>
+          <p v-if="rule.calculation" class="rd-text">{{ rule.calculation }}</p>
+        </div>
       </details>
 
       <el-alert

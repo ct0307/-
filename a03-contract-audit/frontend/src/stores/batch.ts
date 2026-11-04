@@ -61,6 +61,8 @@ export function createBatchStore(
     const loading = ref(false)
     const polling = ref(false)
     const error = ref('')
+    const syncError = ref('')
+    const lastSyncedAt = ref('')
     let pendingAction: PendingAction | null = null
     let timer: ReturnType<typeof setTimeout> | null = null
     let pollingVersion = 0
@@ -99,12 +101,15 @@ export function createBatchStore(
         batch.value = next
         activeBatchId = batchId
         error.value = ''
+        syncError.value = ''
+        lastSyncedAt.value = new Date().toISOString()
         if (TERMINAL_STATUSES.has(next.status)) stopPolling()
         return next
       } catch (cause) {
         if (expectedVersion !== pollingVersion) return null
         stopPolling()
         error.value = cause instanceof Error ? cause.message : '批次状态查询失败'
+        syncError.value = error.value
         throw cause
       }
     }
@@ -121,7 +126,7 @@ export function createBatchStore(
           return await pollOnce(batchId, expectedVersion)
         } finally {
           if (polling.value && expectedVersion === pollingVersion) {
-            timer = setTimeout(tick, 1500)
+            timer = setTimeout(() => { void tick().catch(() => {}) }, 1500)
           }
         }
       }
@@ -135,6 +140,8 @@ export function createBatchStore(
       try {
         batch.value = await api.createBatch(files, contractType, dimensions, key)
         activeBatchId = batch.value.id
+        syncError.value = ''
+        lastSyncedAt.value = new Date().toISOString()
         if (TERMINAL_STATUSES.has(batch.value.status)) stopPolling()
         else await startPolling(batch.value.id)
         pendingAction = null
@@ -158,6 +165,8 @@ export function createBatchStore(
           key,
         )
         activeBatchId = batch.value.id
+        syncError.value = ''
+        lastSyncedAt.value = new Date().toISOString()
         if (TERMINAL_STATUSES.has(batch.value.status)) stopPolling()
         else await startPolling(batch.value.id)
         pendingAction = null
@@ -174,7 +183,10 @@ export function createBatchStore(
       if (batch.value?.id === batchId) {
         if (polling.value || TERMINAL_STATUSES.has(batch.value.status)) return batch.value
       }
-      batch.value = null
+      if (batch.value?.id !== batchId) {
+        batch.value = null
+        lastSyncedAt.value = ''
+      }
       error.value = ''
       loading.value = true
       try {
@@ -201,6 +213,8 @@ export function createBatchStore(
       batch.value = null
       error.value = ''
       loading.value = false
+      syncError.value = ''
+      lastSyncedAt.value = ''
       activeBatchId = null
       pendingAction = null
     }
@@ -210,6 +224,8 @@ export function createBatchStore(
       loading,
       polling,
       error,
+      syncError,
+      lastSyncedAt,
       progress,
       isTerminal,
       pollOnce,

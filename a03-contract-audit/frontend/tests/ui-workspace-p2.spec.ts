@@ -181,7 +181,7 @@ test('工作台汇总失败仍能查看真实待办，待办失败不冒充空�
   await expect(page.getByText('暂无待处理整改项')).toHaveCount(0)
 })
 
-test('协同原因码折叠为技术记录，互跳保留当前合同', async ({ page }) => {
+test('协同保留业务原因并移除重复技术记录，互跳保留当前合同', async ({ page }) => {
   await prepare(page)
   await page.route('**/workflows/160', route => route.fulfill({ json: {
     state: 'awaiting_review', generation: 3, pending_count: 1,
@@ -190,9 +190,9 @@ test('协同原因码折叠为技术记录，互跳保留当前合同', async ({
   } }))
   await page.goto('/collaboration?contractId=160&filename=测试采购合同.docx')
   await expect(page.getByText(/缺少可核对的原文或关联风险/)).toBeVisible()
-  await expect(page.getByText(/调用预算/)).not.toBeVisible()
-  await page.getByText('技术详情与复查记录', { exact: true }).click()
-  await expect(page.getByText(/调用预算/)).toBeVisible()
+  await expect(page.getByText(/调用预算/)).toHaveCount(0)
+  await expect(page.getByText('技术详情与复查记录', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('MISSING_REVIEW_INPUT', { exact: false })).toHaveCount(0)
   await page.getByRole('menuitem', { name: '合同审查', exact: true }).click()
   await expect(page.getByRole('heading', { name: '测试采购合同.docx', exact: true })).toBeVisible()
   await page.getByRole('button', { name: '查看协同与终审', exact: true }).click()

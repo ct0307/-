@@ -5,7 +5,7 @@ from fastapi import HTTPException
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from app.db.session import Base
-from app.models.models import Contract, Risk, User
+from app.models.models import AuditBatch, AuditBatchItem, AuditLog, AuditWorkflow, Contract, Risk, User
 from app.services.audit.finalization import save_workflow, workflow_view, finalize_workflow
 
 
@@ -133,3 +133,103 @@ def test_missing_rectification_is_visible_before_publish_and_clears_when_created
     assert current['missing_rectifications'] == []
     assert current['review_fingerprint'] != view['review_fingerprint']
     assert finalize_workflow(db, contract.id, user, payload(current))['state'] == 'published'
+
+
+def test_registering_joint_review_preserves_published_audit(data):
+    from app.api.v1.endpoints.contracts import escalate_contract
+    db, user, contract, risk = data
+    risk.review_status = 'confirmed'
+    db.commit()
+    published = finalize_workflow(db, contract.id, user, payload(workflow_view(db, contract.id, user)))
+
+    result = escalate_contract(contract.id, db, user)
+
+    assert result['status'] == 'review_required'
+    assert result['review_request_registered'] is True
+    assert workflow_view(db, contract.id, user)['state'] == 'published'
+    assert workflow_view(db, contract.id, user)['review_fingerprint'] == published['review_fingerprint']
+    assert db.query(AuditLog).filter_by(action='登记会审需求').count() == 1
+
+
+def attach_completed_job(db, user, contract, risk):
+    batch = AuditBatch(owner_id=user.id, department=contract.department, idempotency_key='workflow-test')
+    db.add(batch); db.flush()
+    job = AuditBatchItem(batch_id=batch.id, contract_id=contract.id, filename=contract.filename,
+                         status='review_required', audit_generation=contract.audit_generation,
+                         result_json=json.dumps({'execution_token': 'completed-test'}))
+    db.add(job); db.flush()
+    row = db.query(AuditWorkflow).filter_by(contract_id=contract.id).one()
+    snapshot = json.loads(row.snapshot_json)
+    snapshot['execution_fence'] = dict(execution_token='completed-test', audit_job_id=job.id,
+                                       audit_generation=contract.audit_generation)
+    row.snapshot_json = json.dumps(snapshot)
+    row.audit_job_id = job.id
+    risk.audit_job_id = job.id
+    db.commit()
+    return row, job
+
+
+def test_legacy_joint_review_status_keeps_valid_completed_workflow(data):
+    db, user, contract, risk = data
+    attach_completed_job(db, user, contract, risk)
+    contract.status = 'three_review'
+    risk.review_status = 'confirmed'
+    db.commit()
+    view = workflow_view(db, contract.id, user)
+    assert view['state'] == 'awaiting_review'
+    assert view['stale_reasons'] == []
+    assert finalize_workflow(db, contract.id, user, payload(view))['state'] == 'published'
+
+
+@pytest.mark.parametrize(('change', 'reason'), [
+    ('knowledge', 'KNOWLEDGE_CHANGED'),
+    ('date', 'LEGAL_CONTEXT_CHANGED'),
+    ('generation', 'AUDIT_GENERATION_CHANGED'),
+    ('execution', 'AUDIT_EXECUTION_CHANGED'),
+    ('running', 'AUDIT_IN_PROGRESS'),
+    ('missing', 'AUDIT_JOB_MISSING'),
+])
+def test_legacy_joint_review_never_bypasses_stale_guards(data, change, reason):
+    db, user, contract, risk = data
+    row, job = attach_completed_job(db, user, contract, risk)
+    contract.status = 'three_review'
+    risk.review_status = 'confirmed'
+    if change == 'knowledge':
+        from app.services.rag.revision import bump_knowledge_revision
+        bump_knowledge_revision(db)
+    elif change == 'date':
+        contract.elements_json = json.dumps({'sign_date': '2026-11-01', 'sign_date_confirmed': True})
+    elif change == 'generation':
+        job.audit_generation += 1
+    elif change == 'execution':
+        job.result_json = json.dumps({'execution_token': 'new-execution'})
+    elif change == 'running':
+        job.status = 'reviewing'
+    elif change == 'missing':
+        db.delete(job)
+    db.commit()
+    view = workflow_view(db, contract.id, user)
+    assert view['state'] == 'stale'
+    assert reason in {item['code'] for item in view['stale_reasons']}
+    assert view['recovery_action'] == ('wait' if change == 'running' else 'reaudit')
+    if change == 'running':
+        assert view['recovery_batch_id'] == job.batch_id
+    with pytest.raises(HTTPException) as caught:
+        finalize_workflow(db, contract.id, user, payload(view))
+    assert caught.value.status_code == 409
+
+
+def test_directed_review_blockers_distinguish_input_failure_and_disagreement(data):
+    db, user, contract, _ = data
+    row = db.query(AuditWorkflow).filter_by(contract_id=contract.id).one()
+    snapshot = json.loads(row.snapshot_json)
+    snapshot['cross_checks'] = []
+    snapshot['directed_reviews'] = [
+        dict(check_id='missing', status='manual_required', verdict='unclear', reason_code='MISSING_REVIEW_INPUT'),
+        dict(check_id='failed', status='manual_required', verdict='unclear', reason_code='MODEL_TIMEOUT'),
+        dict(check_id='disagree', status='reviewed', verdict='disagree', reason_code='FACT_REVIEW_ONLY'),
+    ]
+    row.snapshot_json = json.dumps(snapshot)
+    db.commit()
+    conflicts = {item['id']: item['trigger'] for item in workflow_view(db, contract.id, user)['conflicts']}
+    assert conflicts == {'missing': '复查缺少输入', 'failed': '自动复查未完成', 'disagree': '复查意见存在分歧'}

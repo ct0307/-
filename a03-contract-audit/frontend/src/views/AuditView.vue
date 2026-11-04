@@ -11,6 +11,7 @@ import { getAuditStatus } from '@/api/contract'
 import type { RiskOut, SignDateConfirmation as SignDateState } from '@/api/types'
 import type { Handoff } from '@/api/handoffs'
 import type { AuditBatchItem } from '@/api/batches'
+import type { ImportItem } from '@/api/imports'
 import { useAuditSessionStore } from '@/stores/audit-session'
 import { useRectifyStore } from '@/stores/rectify'
 import { useNotifyStore } from '@/stores/notify'
@@ -56,6 +57,25 @@ async function focusAuditSection(target: 'setup' | 'results') {
 const inbox = useImportInboxStore()
 const route = useRoute()
 const router = useRouter()
+const reconnectingInbox = ref(false)
+const reconnectingBatch = ref(false)
+function syncTime(value: string) { return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '尚未成功同步' }
+async function reconnectInbox() {
+  const requestedId = Number(route.query.import)
+  const id = Number.isInteger(requestedId) && requestedId > 0 ? requestedId : inbox.batch?.id ?? 0
+  if (!Number.isInteger(id) || id <= 0 || reconnectingInbox.value) return
+  reconnectingInbox.value = true
+  try { await inbox.resume(id) } catch { /* store保留持续错误提示 */ }
+  finally { reconnectingInbox.value = false }
+}
+async function reconnectBatch() {
+  const requestedId = Number(route.query.batch)
+  const id = Number.isInteger(requestedId) && requestedId > 0 ? requestedId : batchStore.batch?.id ?? 0
+  if (!Number.isInteger(id) || id <= 0 || reconnectingBatch.value) return
+  reconnectingBatch.value = true
+  try { await batchStore.resume(id) } catch { /* store保留持续错误提示 */ }
+  finally { reconnectingBatch.value = false }
+}
 
 type WorkspaceView = 'inbox' | 'results' | 'handoff'
 const workspaceTabs = [
@@ -451,6 +471,10 @@ const sortedRisks = computed(() => {
 // —— 复核抽屉 ——
 const drawerOpen = ref(false)
 const annotationOpen = ref(false)
+const inboxDocument = ref<ImportItem | null>(null)
+const inboxDocumentOpen = ref(false)
+function openInboxDocument(item: ImportItem) { inboxDocument.value = item; inboxDocumentOpen.value = true }
+const riskLinkError = ref('')
 const selectedContext = ref<{ id: number; filename: string; message: string } | null>(null)
 
 watch(() => [route.query.contractId, route.query.jobId] as const, async ([rawId, rawJobId], _, onCleanup) => {
@@ -493,6 +517,15 @@ const planOpen = ref(false)
 const planSaving = ref(false)
 const planError = ref('')
 const planInitial = ref<Partial<RectificationPlan>>({})
+watch(() => [route.query.contractId, route.query.jobId, session.contractId] as const, (next, previous) => {
+  if (next.every((value, index) => value === previous[index])) return
+  // 路由守卫已确认离开；新合同或任务不能沿用上一条风险的计划。
+  planOpen.value = false
+  planRisk.value = null
+  planInitial.value = {}
+  planError.value = ''
+  reAuditType.value = ''
+})
 const dateRefreshKey = ref(0)
 const contractDetailsOpen = ref(false)
 const signDateState = ref<SignDateState | null>(null)
@@ -501,6 +534,23 @@ function onSignDateLoaded(value: SignDateState) {
   signDateState.value = value
 }
 const reAuditType = ref('')
+const requestedReaudit = computed(() => route.query.reaudit === '1')
+watch(requestedReaudit, value => { if (value) contractDetailsOpen.value = true }, { immediate: true })
+let openedRiskLink = ''
+watch(() => [route.query.riskId, route.query.contractId, session.contractId, session.step, session.risks, session.busy] as const, () => {
+  riskLinkError.value = ''
+  const riskId = Number(route.query.riskId)
+  const contractId = Number(route.query.contractId)
+  if (!route.query.riskId || session.busy || session.step < 2 || session.contractId !== contractId) return
+  const key = `${contractId}:${riskId}:${route.query.jobId || ''}`
+  if (openedRiskLink === key) return
+  const risk = session.risks.find(item => item.id === riskId)
+  if (!risk) { riskLinkError.value = '未找到指定风险，请在当前合同风险清单中重新选择。'; return }
+  if (session.resultStale) { riskLinkError.value = '指定风险属于已失效结果，请重新审查后复核。'; return }
+  openedRiskLink = key
+  activeRisk.value = risk
+  drawerOpen.value = true
+}, { immediate: true })
 function openReview(risk: RiskOut) {
   if (session.resultStale) return
   activeRisk.value = risk
@@ -519,9 +569,10 @@ function applyConfirmedDate(value: SignDateState) {
 }
 
 async function rerunAfterDateChange() {
-  if (!reAuditType.value || session.busy) return
+  if (!reAuditType.value || session.busy || session.hasActiveAudit || !['legal', 'finance', 'admin'].includes(auth.role)) return
   try {
     await session.runAudit(reAuditType.value, dimensions.value.filter(item => item.on).map(item => item.key))
+    selectedContext.value = null
     dateRefreshKey.value += 1
     ElMessage.success('已按当前确认日期重新审查')
   } catch (error) {
@@ -631,6 +682,10 @@ const onboardSteps = [
     <!-- v-show 保留导入队列、确认草稿与轮询状态，切页签不销毁业务组件。 -->
     <div v-show="workspaceView === 'inbox'" id="audit-panel-inbox" role="tabpanel" aria-labelledby="audit-tab-inbox">
     <section ref="auditSetup" class="audit-setup" tabindex="-1" aria-label="审查设置">
+      <el-alert v-if="inbox.syncError" title="收件箱同步中断" type="error" :closable="false">
+        <p>{{ inbox.syncError }}。当前显示最后已知状态；最后成功同步：{{ syncTime(inbox.lastSyncedAt) }}</p>
+        <el-button :loading="reconnectingInbox" @click="reconnectInbox">重新连接收件箱</el-button>
+      </el-alert>
       <ContractInbox
         :items="inbox.batch?.items ?? []"
         :contract-types="contractTypeOptions"
@@ -650,12 +705,18 @@ const onboardSteps = [
         @toggle-selected="inbox.toggleSelected"
         @toggle-all-ready="inbox.toggleAllReady"
         @audit-ready="auditReadyItems"
+        @open-document="openInboxDocument"
       />
     </section>
     </div>
 
     <!-- 既有单份审查结果继续保留，历史会话恢复后仍可复核和生成整改。 -->
     <div v-show="workspaceView === 'results'" id="audit-panel-results" role="tabpanel" aria-labelledby="audit-tab-results">
+    <el-alert v-if="batchStore.syncError" title="审查进度同步中断" type="error" :closable="false">
+      <p>{{ batchStore.syncError }}。当前进度可能已过时；最后成功同步：{{ syncTime(batchStore.lastSyncedAt) }}</p>
+      <el-button :loading="reconnectingBatch" @click="reconnectBatch">重新连接审查进度</el-button>
+    </el-alert>
+    <el-alert v-if="riskLinkError" :title="riskLinkError" type="warning" :closable="false" />
     <section v-if="selectedContext" class="selected-context" role="region" aria-label="所选合同">
       <div><strong>{{ selectedContext.filename }}</strong><p role="status">{{ selectedContext.message }}</p></div>
       <div class="selected-actions">
@@ -663,6 +724,26 @@ const onboardSteps = [
         <el-button v-if="['legal', 'finance', 'admin'].includes(auth.role)" @click="annotationOpen = true">查看所选合同原文</el-button>
       </div>
     </section>
+    <el-card v-if="requestedReaudit && selectedContext && session.step < 2 && ['legal', 'finance', 'admin'].includes(auth.role)" shadow="never" class="contract-details">
+      <template #header>核对当前合同后重新审查</template>
+      <p>当前合同尚无可复核的完整结果，请核对合同类型和签订日期后重新审查。</p>
+      <SignDateConfirmation
+        v-if="session.contractId"
+        :key="session.contractId"
+        :contract-id="session.contractId"
+        :disabled="session.busy || session.hasActiveAudit"
+        :can-edit="true"
+        :refresh-key="dateRefreshKey"
+        @loaded="onSignDateLoaded"
+        @confirmed="applyConfirmedDate"
+      />
+      <div class="date-rerun">
+        <el-select v-model="reAuditType" aria-label="重新审查的合同类型" placeholder="请确认合同类型" :disabled="session.busy">
+          <el-option v-for="type in [...new Set([reAuditType, ...contractTypeOptions])].filter(Boolean)" :key="type" :label="type" :value="type" />
+        </el-select>
+        <el-button type="primary" :loading="session.busy" :disabled="!reAuditType || session.hasActiveAudit" @click="rerunAfterDateChange">重新审查当前合同</el-button>
+      </div>
+    </el-card>
     <section ref="auditResults" class="right-stack" tabindex="-1" aria-label="智能审查结果">
       <el-card shadow="never" class="result-panel">
         <template #header>
@@ -699,7 +780,7 @@ const onboardSteps = [
             机器已处理 {{ batchStore.batch.completed }} / {{ batchStore.batch.total }}，失败 {{ batchStore.batch.failed }}
           </p>
           <p class="batch-feedback">人工复核以各风险的复核记录为准。</p>
-          <p v-if="['queued', 'running'].includes(batchStore.batch.status)" class="batch-feedback">
+          <p v-if="!batchStore.syncError && ['queued', 'running'].includes(batchStore.batch.status)" class="batch-feedback">
             任务已提交，进度将自动更新。可以离开页面，稍后返回查看。
           </p>
           <p v-else-if="batchStore.batch.failed > 0" class="batch-feedback">
@@ -817,11 +898,11 @@ const onboardSteps = [
             @loaded="onSignDateLoaded"
             @confirmed="applyConfirmedDate"
           />
-          <div v-if="session.resultStale && ['legal', 'finance', 'admin'].includes(auth.role)" class="date-rerun">
+          <div v-if="(session.resultStale || requestedReaudit) && ['legal', 'finance', 'admin'].includes(auth.role)" class="date-rerun">
             <el-select v-model="reAuditType" aria-label="重新审查的合同类型" placeholder="请确认合同类型" :disabled="session.busy">
               <el-option v-for="type in [...new Set([reAuditType, ...contractTypeOptions])].filter(Boolean)" :key="type" :label="type" :value="type" />
             </el-select>
-            <el-button type="primary" :loading="session.busy" :disabled="!reAuditType" @click="rerunAfterDateChange">按确认日期重新审查</el-button>
+            <el-button type="primary" :loading="session.busy" :disabled="!reAuditType || session.hasActiveAudit" @click="rerunAfterDateChange">{{ requestedReaudit ? '重新审查当前合同' : '按确认日期重新审查' }}</el-button>
           </div>
           </details>
 
@@ -909,7 +990,7 @@ const onboardSteps = [
     </div>
 
     <div v-show="workspaceView === 'handoff'" id="audit-panel-handoff" role="tabpanel" aria-labelledby="audit-tab-handoff">
-      <HandoffQueue @review="reviewHandoff" />
+      <HandoffQueue :active="workspaceView === 'handoff'" @review="reviewHandoff" />
     </div>
 
     <el-alert v-if="planRisk && !planOpen" type="warning" :closable="false" title="风险已确认，整改任务尚未生成。"><el-button link type="primary" @click="planOpen = true">继续填写整改计划</el-button></el-alert>
@@ -926,6 +1007,7 @@ const onboardSteps = [
       @ignore="ignoreRisk"
     />
     <AnnotationModal v-model="annotationOpen" :risks="session.risks" :filename="session.filename" :contract-id="session.contractId" />
+    <AnnotationModal v-model="inboxDocumentOpen" :risks="[]" :filename="inboxDocument?.filename || ''" :contract-id="inboxDocument?.contract_id ?? null" />
 
   </div>
 </template>

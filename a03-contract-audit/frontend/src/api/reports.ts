@@ -73,6 +73,7 @@ export interface ReportRisk {
     rule_version?: string
     status?: string
     reason?: string
+    calculation?: string
   }>
   decision_trace?: DecisionTrace
 }

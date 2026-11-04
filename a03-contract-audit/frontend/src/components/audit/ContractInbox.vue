@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { onBeforeRouteLeave } from 'vue-router'
 import { Delete, DocumentChecked, RefreshRight, UploadFilled } from '@element-plus/icons-vue'
 import { ElMessageBox } from 'element-plus'
 
@@ -30,6 +31,7 @@ const emit = defineEmits<{
   toggleSelected: [itemId: number]
   toggleAllReady: []
   auditReady: [itemIds: number[]]
+  openDocument: [item: ImportItem]
 }>()
 
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -168,6 +170,19 @@ function shouldConfirm(item: ImportItem) {
 function isAuditReady(item: ImportItem) {
   return item.status === 'ready' && !shouldConfirm(item)
 }
+
+onBeforeRouteLeave(async () => {
+  if (!props.items.some(item => {
+    const saved = serverValues.get(item.id)
+    return saved && (draftTypes.value[item.id] !== saved.contractType || draftDepartments.value[item.id] !== saved.department)
+  })) return true
+  try {
+    await ElMessageBox.confirm('合同类型或归属部门尚未确认，离开将放弃这些修改。', '离开待审合同', {
+      confirmButtonText: '放弃并离开', cancelButtonText: '继续编辑', type: 'warning',
+    })
+    return true
+  } catch { return false }
+})
 
 function toggleSelected(item: ImportItem) {
   if (props.loading || !isAuditReady(item)) return
@@ -310,6 +325,7 @@ async function deleteDraft(item: ImportItem) {
           <el-icon><DocumentChecked /></el-icon>
           <div>
             <strong :title="item.filename">{{ item.filename }}</strong>
+            <el-button v-if="item.contract_id && canReview && !['queued', 'parsing'].includes(item.status)" link type="primary" :aria-label="`查看原文 ${item.filename}`" @click="emit('openDocument', item)">查看原文</el-button>
             <template v-if="item.status === 'failed'">
               <small role="alert">{{ failureMeta(item).message }}</small>
               <small class="error-action">建议：{{ failureMeta(item).action }}</small>

@@ -78,31 +78,57 @@ def _view(contract,row,job,risks,user,db):
     identity = snapshot.get('identity') or {}
     legal_context = resolve_legal_as_of(read_elements(contract.elements_json))
     current_revision = current_knowledge_revision(db)
-    knowledge_stale = (
+    revision_stale = (
         not revision_matches(identity.get('knowledge_revision'), current_revision)
         or snapshot.get('knowledge_stale') is True
-        or 'legal_as_of' not in identity
+    )
+    legal_context_stale = (
+        'legal_as_of' not in identity
         or identity.get('legal_as_of') != (legal_context.as_of.isoformat() if legal_context.as_of else None)
         or identity.get('legal_as_of_source') != legal_context.source
     )
+    knowledge_stale = revision_stale or legal_context_stale
+    stale_reasons = []
+    if revision_stale:
+        stale_reasons.append(dict(code='KNOWLEDGE_CHANGED', message='法规知识库已更新，当前结果基于旧版或未记录版本的资料。'))
+    if legal_context_stale:
+        stale_reasons.append(dict(code='LEGAL_CONTEXT_CHANGED', message='签订日期或法规适用时点已变化，当前结果未按现时点核验。'))
     job_stale = (job is None and row.audit_job_id is not None) or job is not None and (
         job.id != row.audit_job_id or job.status not in {'done','review_required'}
         or job.audit_generation != contract.audit_generation
     )
+    if job is None and row.audit_job_id is not None:
+        stale_reasons.append(dict(code='AUDIT_JOB_MISSING', message='当前结果对应的审查任务已不可用，无法核对完整执行记录。'))
+    if job is not None:
+        if job.id != row.audit_job_id:
+            stale_reasons.append(dict(code='AUDIT_JOB_CHANGED', message='已有更新的审查任务，当前工作流并非最新任务的结果。'))
+        if job.audit_generation != contract.audit_generation:
+            stale_reasons.append(dict(code='AUDIT_GENERATION_CHANGED', message='合同审查代次已变化，当前任务不属于本次审查。'))
+        if job.status not in {'done', 'review_required'}:
+            running = job.status in {'queued', 'parsing', 'reviewing', 'validating'}
+            stale_reasons.append(dict(code='AUDIT_IN_PROGRESS' if running else 'AUDIT_JOB_INCOMPLETE',
+                                      message='最新审查任务仍在处理中，请等待完成后刷新工作流。' if running else '最新审查任务未成功完成，尚无可终审的完整结果。'))
     if job is not None and row.audit_job_id == job.id:
         try:
             job_result = json.loads(job.result_json)
         except (ValueError, TypeError):
             job_result = {}
         fence = snapshot.get('execution_fence') or {}
-        job_stale = job_stale or (
+        execution_stale = (
             not fence.get('execution_token')
             or fence.get('execution_token') != job_result.get('execution_token')
             or fence.get('audit_job_id') != job.id
             or fence.get('audit_generation') != job.audit_generation
             or job.execution_token is not None
         )
-    stale = (knowledge_stale or job_stale or contract.status not in {'done','review_required'})
+        job_stale = job_stale or execution_stale
+        if execution_stale:
+            stale_reasons.append(dict(code='AUDIT_EXECUTION_CHANGED', message='任务执行记录与当前结果快照不一致，不能沿用该结果终审。'))
+    # 历史会审登记曾写入 three_review；仅兼容此展示状态，其他有效性校验照常执行。
+    contract_stale = contract.status not in {'done', 'review_required', 'three_review'}
+    if contract_stale:
+        stale_reasons.append(dict(code='CONTRACT_NOT_READY', message='合同当前尚未形成完整审查结果，不能进行终审。'))
+    stale = knowledge_stale or job_stale or contract_stale
     state = 'stale' if stale else 'published' if row.published_fingerprint == current else 'review_changed' if row.published_fingerprint else 'awaiting_review'
     directed = snapshot.get('directed_reviews', [])
     conflicts = {str(c['id']): dict(id=str(c['id']),trigger=c.get('trigger','需人工确认'),
@@ -110,10 +136,17 @@ def _view(contract,row,job,risks,user,db):
     for item in directed:
         if item['status'] != 'reviewed' or item['verdict'] != 'agree':
             key=item['check_id']
-            conflicts.setdefault(key,dict(id=key,trigger='定向复查未得出一致结论',note=item.get('reason_code','')))
+            trigger = ('复查意见存在分歧' if item.get('status') == 'reviewed' and item.get('verdict') == 'disagree'
+                       else '复查缺少输入' if item.get('reason_code') == 'MISSING_REVIEW_INPUT'
+                       else '复查未形成明确意见' if item.get('reason_code') == 'FACT_REVIEW_ONLY'
+                       else '自动复查未完成')
+            conflicts.setdefault(key,dict(id=key,trigger=trigger,note=item.get('reason_code','')))
+    running_job = job is not None and job.status in {'queued', 'parsing', 'reviewing', 'validating'}
     return dict(state=state,version=row.version,generation=row.audit_generation,audit_job_id=row.audit_job_id,
                 review_fingerprint=current,can_finalize=user.role in {'legal','admin'} and not stale,
                 knowledge_stale=knowledge_stale,current_knowledge_revision=current_revision,
+                stale_reasons=stale_reasons,recovery_action='wait' if running_job else 'reaudit' if stale else None,
+                recovery_batch_id=job.batch_id if running_job else None,
                 groups=group_risks(records),pending_count=sum(r.review_status=='pending' for r in risks),
                 missing_rectifications=missing_rectifications,
                 requires_quality_ack=bool(contract.requires_review),conflicts=list(conflicts.values()),
