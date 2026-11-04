@@ -51,6 +51,8 @@ export function createImportInboxStore(
     const loading = ref(false)
     const polling = ref(false)
     const error = ref('')
+    const syncError = ref('')
+    const lastSyncedAt = ref('')
     const lastAddedCount = ref(0)
     let pendingUpload: PendingUpload | null = null
     let timer: ReturnType<typeof setTimeout> | null = null
@@ -117,6 +119,8 @@ export function createImportInboxStore(
         if (expectedVersion !== pollingVersion) return null
         batch.value = next
         error.value = ''
+        syncError.value = ''
+        lastSyncedAt.value = new Date().toISOString()
         updateSelection()
         if (!hasActiveItems(next)) stopPolling()
         return next
@@ -124,6 +128,7 @@ export function createImportInboxStore(
         if (expectedVersion !== pollingVersion) return null
         stopPolling()
         recordError(cause)
+        syncError.value = error.value
         throw cause
       }
     }
@@ -173,6 +178,8 @@ export function createImportInboxStore(
         batch.value = next
         pendingUpload = null
         error.value = ''
+        syncError.value = ''
+        lastSyncedAt.value = new Date().toISOString()
         if (currentBatch) updateSelection()
         else selectedIds.value = []
         if (hasActiveItems(next)) await startPolling(next.id)
@@ -187,6 +194,11 @@ export function createImportInboxStore(
 
     async function resume(batchId: number) {
       const expectedVersion = ++inboxVersion
+      if (batch.value?.id !== batchId) {
+        batch.value = null
+        selectedIds.value = []
+        lastSyncedAt.value = ''
+      }
       loading.value = true
       try {
         return await startPolling(batchId)
@@ -259,6 +271,8 @@ export function createImportInboxStore(
       loading.value = false
       error.value = ''
       lastAddedCount.value = 0
+      syncError.value = ''
+      lastSyncedAt.value = ''
       pendingUpload = null
     }
 
@@ -268,6 +282,8 @@ export function createImportInboxStore(
       loading,
       polling,
       error,
+      syncError,
+      lastSyncedAt,
       lastAddedCount,
       readyIds,
       selectableIds,

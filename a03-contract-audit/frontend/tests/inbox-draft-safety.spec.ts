@@ -108,6 +108,18 @@ async function expectDraft(page: Page) {
   await expect(row.locator('[data-label="归属部门"]')).toContainText('财务部')
 }
 
+test('跨业务页面离开时保护未确认的类型与部门草稿，原文可审前查阅', async ({ page }) => {
+  await prepare(page, [makeItem()])
+  await changeDraft(page)
+  await page.getByRole('menuitem', { name: '工作台', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: '离开待审合同', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '继续编辑', exact: true }).click()
+  await expectDraft(page)
+  await page.route('**/api/v1/contracts/11/document', route => route.fulfill({ json: { contract_id: 11, text: '审查前可核对的合同全文' } }))
+  await page.getByRole('button', { name: '查看原文 采购合同.txt', exact: true }).click()
+  await expect(page.getByText('审查前可核对的合同全文', { exact: true })).toBeVisible()
+})
+
 test('确认另一行时保留当前行尚未确认的类型和部门', async ({ page }) => {
   await prepare(page, [
     makeItem(),

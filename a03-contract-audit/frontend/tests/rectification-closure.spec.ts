@@ -243,7 +243,123 @@ for (const [stage, expected] of [['unknown', 'revision'], ['signed', 'supplement
   })
 }
 
-test('确认风险后明确计划，创建失败保留表单并重试且不重复确认', async ({ page }) => {
+for (const closeMethod of ['Escape', '稍后处理', '关闭按钮', '遮罩'] as const) {
+  test(`整改计划通过${closeMethod}关闭时保护草稿，放弃后恢复已保存值`, async ({ page }) => {
+    const updates = await prepare(page, { role: 'legal', username: 'legal' })
+    await page.getByRole('button', { name: '补齐或调整计划' }).click()
+    const dialog = page.getByRole('dialog', { name: '整改计划', exact: true })
+    await dialog.getByLabel('整改措施', { exact: true }).fill('尚未保存的具体整改措施。')
+    const close = async () => {
+      if (closeMethod === 'Escape') await page.keyboard.press('Escape')
+      else if (closeMethod === '稍后处理') await dialog.getByRole('button', { name: '稍后处理' }).click()
+      else if (closeMethod === '关闭按钮') await dialog.getByRole('button', { name: 'Close this dialog' }).click()
+      else await page.locator('.el-overlay').filter({ has: page.locator('.rectification-plan-dialog') }).click({ position: { x: 5, y: 5 } })
+    }
+    await close()
+    const confirm = page.getByRole('dialog', { name: '放弃整改计划修改？' })
+    await expect(confirm).toBeVisible()
+    await confirm.getByRole('button', { name: '继续编辑' }).click()
+    await expect(confirm).not.toBeVisible()
+    await expect(dialog.getByLabel('整改措施', { exact: true })).toHaveValue('尚未保存的具体整改措施。')
+    await close()
+    await confirm.getByRole('button', { name: '放弃修改' }).click()
+    await expect(dialog).not.toBeVisible()
+    await page.getByRole('button', { name: '补齐或调整计划' }).click()
+    await expect(dialog.getByLabel('整改措施', { exact: true })).toHaveValue(baseItem.note)
+    expect(updates).toEqual([])
+  })
+}
+
+test('自动规范历史计划阶段不会把未编辑计划视为草稿', async ({ page }) => {
+  await prepare(page, { role: 'legal', username: 'legal', item: { contract_stage: 'signed', handling_method: 'revision' } })
+  await page.getByRole('button', { name: '补齐或调整计划' }).click()
+  const dialog = page.getByRole('dialog', { name: '整改计划', exact: true })
+  await dialog.getByRole('button', { name: '稍后处理' }).click()
+  await expect(dialog).not.toBeVisible()
+  await expect(page.getByRole('dialog', { name: '放弃整改计划修改？' })).toHaveCount(0)
+})
+
+for (const navigation of ['浏览器返回', '切换页面'] as const) {
+  test(`整改计划通过${navigation}离开时保护草稿，取消保留且放弃后正常离开`, async ({ page }) => {
+    const updates = await prepare(page, { role: 'legal', username: 'legal' })
+    await page.getByRole('button', { name: '补齐或调整计划' }).click()
+    const dialog = page.getByRole('dialog', { name: '整改计划', exact: true })
+    await dialog.getByLabel('整改措施', { exact: true }).fill('导航前未保存的计划措施。')
+    const before = page.url()
+    const navigate = async () => {
+      if (navigation === '浏览器返回') await page.goBack()
+      else await page.getByRole('menuitem', { name: '审查记录', exact: true }).evaluate(element => (element as HTMLElement).click())
+    }
+    await navigate()
+    const confirm = page.getByRole('dialog', { name: '放弃整改计划修改？' })
+    await expect(confirm).toBeVisible()
+    await confirm.getByRole('button', { name: '继续编辑' }).click()
+    await expect(confirm).not.toBeVisible()
+    await expect(page).toHaveURL(before)
+    await expect(dialog.getByLabel('整改措施', { exact: true })).toHaveValue('导航前未保存的计划措施。')
+    await navigate()
+    await expect(confirm).toBeVisible()
+    await confirm.getByRole('button', { name: '放弃修改' }).click()
+    await expect(page).toHaveURL(navigation === '浏览器返回' ? /\/rectify$/ : /\/history$/)
+    await expect(dialog).not.toBeVisible()
+    expect(updates).toEqual([])
+    if (navigation === '浏览器返回') {
+      await page.getByRole('button', { name: /RC201/ }).click()
+      await expect(dialog).not.toBeVisible()
+      await page.getByRole('button', { name: '补齐或调整计划' }).click()
+      await expect(dialog).toBeVisible()
+      await expect(dialog.getByLabel('整改措施', { exact: true })).toHaveValue(baseItem.note)
+    }
+  })
+}
+
+test('整改计划刷新页面会触发浏览器原生确认，取消刷新保留输入', async ({ page }) => {
+  await prepare(page, { role: 'legal', username: 'legal' })
+  await page.getByRole('button', { name: '补齐或调整计划' }).click()
+  const dialog = page.getByRole('dialog', { name: '整改计划', exact: true })
+  await dialog.getByLabel('整改措施', { exact: true }).fill('刷新前未保存的计划措施。')
+  const unloadPrompt = page.waitForEvent('dialog')
+  const reload = page.reload({ timeout: 2000 }).catch(() => null)
+  const prompt = await unloadPrompt
+  expect(prompt.type()).toBe('beforeunload')
+  await prompt.dismiss()
+  await expect(dialog.getByLabel('整改措施', { exact: true })).toHaveValue('刷新前未保存的计划措施。')
+  await reload
+})
+
+test('保存计划进行中禁止关闭，成功关闭不出现放弃确认', async ({ page }) => {
+  await prepare(page, { role: 'legal', username: 'legal' })
+  let release: () => void = () => {}
+  const pending = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/rectifications/RC201/plan', async route => {
+    await pending
+    await route.fulfill({ json: { ...baseItem, ...route.request().postDataJSON(), version: 2 } })
+  })
+  await page.getByRole('button', { name: '补齐或调整计划' }).click()
+  const dialog = page.getByRole('dialog', { name: '整改计划', exact: true })
+  await dialog.getByLabel('整改措施', { exact: true }).fill('保存中的完整整改计划。')
+  await dialog.getByRole('button', { name: '保存整改计划' }).click()
+  await expect(dialog.getByRole('button', { name: '保存整改计划' })).toHaveClass(/is-loading/)
+  await expect(dialog.getByRole('button', { name: '稍后处理' })).toBeDisabled()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: 'Close this dialog' }).click()
+  await expect(dialog).toBeVisible()
+  const taskUrl = page.url()
+  await page.getByRole('menuitem', { name: '审查记录', exact: true }).evaluate(element => (element as HTMLElement).click())
+  await expect(page).toHaveURL(taskUrl)
+  release()
+  await expect(dialog).not.toBeVisible()
+  await expect(page.getByRole('dialog', { name: '放弃整改计划修改？' })).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByRole('button', { name: '补齐或调整计划' })).toBeVisible()
+  await page.getByRole('menuitem', { name: '审查记录', exact: true }).evaluate(element => (element as HTMLElement).click())
+  await expect(page).toHaveURL(/\/history$/)
+  await expect(page.getByRole('dialog', { name: '放弃整改计划修改？' })).toHaveCount(0)
+})
+
+for (const recovery of ['重试创建', '同页切换合同'] as const) {
+test(`确认风险后明确计划，创建失败保留表单且不重复确认：${recovery}`, async ({ page }) => {
   let confirmations = 0
   let creations = 0
   const risk = { id: 42, agent: 'legal', level: 'high', category: '违约责任约定不明', original_text: '违约另行协商', risk_reason: '赔偿范围不明', basis: '合同约定', suggestion: '补充赔偿范围', confidence: 85, tier: 'red', review_status: 'pending', rag_sources: [] }
@@ -285,8 +401,33 @@ test('确认风险后明确计划，创建失败保留表单并重试且不重�
   await dialog.getByRole('button', { name: '保存整改计划' }).click()
   await expect(dialog.getByText(/风险已确认，但整改任务未生成/)).toBeVisible()
   await expect(dialog.getByLabel('验收条件', { exact: true })).toHaveValue('违约情形、违约金和赔偿范围均已明确。')
+  if (recovery === '同页切换合同') {
+    const navigate = () => page.evaluate(() => {
+      // 使用当前应用已安装的路由实例，避免动态导入生成第二个实例。
+      const appRoot = document.querySelector('#app') as HTMLElement & {
+        __vue_app__: { config: { globalProperties: { $router: { push: (path: string) => Promise<unknown> } } } }
+      }
+      void appRoot.__vue_app__.config.globalProperties.$router.push('/audit?contractId=9&jobId=99&filename=新合同.pdf')
+    })
+    await navigate()
+    const confirm = page.getByRole('dialog', { name: '放弃整改计划修改？' })
+    await expect(confirm).toBeVisible()
+    await confirm.getByRole('button', { name: '继续编辑' }).click()
+    await expect(confirm).not.toBeVisible()
+    await expect(page).toHaveURL(/\/audit$/)
+    await expect(dialog.getByLabel('验收条件', { exact: true })).toHaveValue('违约情形、违约金和赔偿范围均已明确。')
+    await navigate()
+    await expect(confirm).toBeVisible()
+    await confirm.getByRole('button', { name: '放弃修改' }).click()
+    await expect(page).toHaveURL(/contractId=9&jobId=99/)
+    await expect(dialog).not.toBeVisible()
+    expect(confirmations).toBe(1)
+    expect(creations).toBe(1)
+    return
+  }
   await dialog.getByRole('button', { name: '保存整改计划' }).click()
   await expect(dialog).not.toBeVisible()
   expect(confirmations).toBe(1)
   expect(creations).toBe(2)
 })
+}

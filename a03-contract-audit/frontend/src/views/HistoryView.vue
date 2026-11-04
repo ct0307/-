@@ -2,13 +2,13 @@
 // 审查历史记录：el-table + 分页 + 搜索 + 风险等级筛选 + 点击行查看风险详情。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
 import { getHistory } from '@/api/history'
 import { getAuditStatus, getRisks } from '@/api/contract'
 import type { HistoryRow } from '@/mock/history'
 import type { RiskOut } from '@/api/types'
 import DemoBadge from '@/components/common/DemoBadge.vue'
 import AnnotationModal from '@/components/audit/AnnotationModal.vue'
+import RiskEvidenceStatus from '@/components/audit/RiskEvidenceStatus.vue'
 import { useAuthStore } from '@/stores/auth'
 import { riskEvidenceMeta } from '@/utils/risk-evidence'
 import { historyAuditCoverage, historyRiskCountLabel, isHistoryAuditAssessmentComplete, normalizeHistoryAssessment, type HistoryAuditSnapshot } from '@/utils/history-assessment'
@@ -20,6 +20,7 @@ const canReadDocument = computed(() => auth.hasRole(['legal', 'finance']))
 
 const rows = ref<HistoryRow[]>([])
 const loading = ref(false)
+const loadError = ref('')
 const keyword = ref(typeof route.query.contract === 'string' ? route.query.contract : '')
 const levelFilter = ref('全部')
 const statusFilter = ref('全部')
@@ -28,10 +29,12 @@ const pageSize = 8
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     rows.value = (await getHistory()).map(normalizeHistoryAssessment)
   } catch {
-    ElMessage.error('历史记录加载失败')
+    rows.value = []
+    loadError.value = '历史记录加载失败，请重试。'
   } finally {
     loading.value = false
   }
@@ -194,7 +197,8 @@ function goAudit() {
       <DemoBadge module="history" />
     </div>
 
-    <el-card shadow="never" class="history-card">
+    <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" show-icon><el-button @click="load">重试加载历史记录</el-button></el-alert>
+    <el-card v-else shadow="never" class="history-card">
       <div class="history-table-scroll">
         <el-table
           :data="paged"
@@ -265,7 +269,10 @@ function goAudit() {
             <b class="risk-cat">{{ r.category }}</b>
             <span class="conf mono">{{ riskEvidenceMeta(r).label }}</span>
           </div>
-          <p class="risk-text">{{ r.original_text }}</p>
+          <RiskEvidenceStatus :risk="r" compact />
+          <p class="risk-basis">{{ r.original_text_verified === true ? '已定位合同原文' : '候选文本（原文定位待核对）' }}</p>
+          <p class="risk-text">{{ r.original_text || '未提供候选文本' }}</p>
+          <p class="risk-basis">风险原因：{{ r.risk_reason || '未提供，请结合原文人工核对。' }}</p>
           <p class="risk-basis">依据：{{ r.basis }}</p>
           <p class="risk-suggest">建议：{{ r.suggestion }}</p>
           <div class="risk-footer">

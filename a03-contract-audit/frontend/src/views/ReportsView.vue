@@ -4,18 +4,24 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { getContractsMetadata, previewReport, exportEvidenceReport, type ContractMeta, type ReportSnapshot, type ReportRisk, type ReportExportMode } from '@/api/reports'
 import { useAuditSessionStore } from '@/stores/audit-session'
+import { useAuthStore } from '@/stores/auth'
+import { getContractDocument } from '@/api/contract'
+import type { ContractDocument } from '@/api/types'
 import TrendLine from '@/components/charts/TrendLine.vue'
 import RiskDonut from '@/components/charts/RiskDonut.vue'
 import DeptBar from '@/components/charts/DeptBar.vue'
 import TopRiskBar from '@/components/charts/TopRiskBar.vue'
-import { applicabilityMeta, decisionMeta, ruleStatusMeta } from '@/utils/audit-trace'
-import { riskEvidenceMeta, validationModeLabel } from '@/utils/risk-evidence'
+import { applicabilityMeta, ruleStatusMeta } from '@/utils/audit-trace'
+import { isEvidenceVerified, riskEvidenceMeta } from '@/utils/risk-evidence'
+import { applicabilityGuidance, reviewReasonSummary } from '@/utils/professional-review'
 import RiskEvidenceStatus from '@/components/audit/RiskEvidenceStatus.vue'
 import { riskTitle } from '@/utils/risk-presentation'
 import { formatReportDate, formatReportDateTime, reportBusinessDate } from '@/utils/report-date'
 
 const router = useRouter()
 const session = useAuditSessionStore()
+const auth = useAuthStore()
+const canReadDocument = computed(() => auth.hasRole(['legal', 'finance']))
 const contracts = ref<ContractMeta[]>([])
 const loading = ref(false)
 const loadError = ref('')
@@ -31,7 +37,7 @@ const status = ref('')
 const startDate = ref('')
 const endDate = ref('')
 const selected = ref<number[]>([])
-const range = ref<'selected' | 'filtered' | 'all'>('selected')
+const range = ref<'selected' | 'filtered' | 'all'>('all')
 const pickerOpen = ref(false)
 const drilldownIds = ref<number[] | null>(null)
 const page = ref(1)
@@ -66,13 +72,29 @@ const filtered = computed(() => contracts.value.filter(c =>
   (!endDate.value || !!reportBusinessDate(c.created_at) && reportBusinessDate(c.created_at)! <= endDate.value),
 ))
 const visibleRows = computed(() => filtered.value.slice((page.value - 1) * pageSize, page.value * pageSize))
-const scopeIds = computed(() => range.value === 'all' ? null : range.value === 'filtered' ? filtered.value.map(c => c.id).sort((a, b) => a - b) : selected.value.length ? [...selected.value].sort((a, b) => a - b) : null)
+const scopeIds = computed(() => range.value === 'all' ? null : range.value === 'filtered' ? filtered.value.map(c => c.id).sort((a, b) => a - b) : [...selected.value].sort((a, b) => a - b))
 const scopeCount = computed(() => scopeIds.value?.length ?? contracts.value.length)
 const scopeKey = computed(() => JSON.stringify({ range: range.value, ids: scopeIds.value }))
 const invalidDates = computed(() => !!startDate.value && !!endDate.value && startDate.value > endDate.value)
 const invalidScope = computed(() => !scopeCount.value || !!scopeIds.value && scopeIds.value.length > 200 || range.value === 'filtered' && invalidDates.value)
 const scopeLabel = computed(() => scopeIds.value === null ? '全部可见合同' : range.value === 'filtered' ? '当前筛选结果' : '已勾选合同')
 const canExport = computed(() => !!snapshot.value && !previewing.value && !loading.value && !loadError.value && !invalidScope.value && !exporting.value)
+// 仅保留当前用户的范围与编号，返回报表时不扩大范围，也不缓存合同正文。
+const scopeStorageKey = `qijian-report-scope:${auth.username}:${auth.role}:${auth.department}`
+function persistScope() {
+  try { sessionStorage.setItem(scopeStorageKey, JSON.stringify({ range: range.value, ids: scopeIds.value, selected: selected.value })) } catch { /* 存储不可用时仍可继续导航。 */ }
+}
+function restoreScope() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(scopeStorageKey) || 'null')
+    if (!saved || !['all', 'selected', 'filtered'].includes(saved.range)) return
+    const validIds = (value: unknown): value is number[] => Array.isArray(value) && value.every(id => Number.isSafeInteger(id) && id > 0)
+    if (!validIds(saved.selected) || saved.range !== 'all' && !validIds(saved.ids)) return
+    selected.value = [...new Set<number>(saved.selected)].slice(0, 200)
+    if (saved.range === 'filtered') drilldownIds.value = [...new Set<number>(saved.ids)]
+    range.value = saved.range
+  } catch { /* 忽略无效的旧范围记录。 */ }
+}
 let requestVersion = 0
 let disposed = false
 let refreshTimer: ReturnType<typeof setTimeout> | undefined
@@ -220,23 +242,108 @@ function rectificationSource(task: ReportSnapshot['rectifications'][number]) {
 }
 function openRectification(task: ReportSnapshot['rectifications'][number]) {
   if (previewing.value) return
+  persistScope()
   void router.push({ path: '/rectify', query: { task: rectificationId(task.id) } })
 }
 const drawerOpen = ref(false)
 const evidenceRows = ref<ReportRisk[]>([])
+const evidenceContractId = ref('all')
+const evidenceRiskId = ref('all')
+const evidenceContracts = computed(() => [...new Map(evidenceRows.value.map(risk => [risk.contract_id, risk.filename])).entries()])
+const contractEvidenceRows = computed(() => evidenceRows.value.filter(risk => evidenceContractId.value === 'all' || String(risk.contract_id) === evidenceContractId.value))
+const visibleEvidenceRows = computed(() => contractEvidenceRows.value.filter(risk => evidenceRiskId.value === 'all' || String(risk.id) === evidenceRiskId.value))
+function changeEvidenceContract() {
+  evidenceRiskId.value = String(contractEvidenceRows.value[0]?.id ?? 'all')
+}
 function showEvidence(contractId?: number, category?: string) {
   if (previewing.value || !snapshot.value) return
-  evidenceRows.value = (snapshot.value?.risks || []).filter(r => (!contractId || r.contract_id === contractId) && (!category || r.category === category))
+  evidenceRows.value = snapshot.value.risks.filter(r => !category || r.category === category)
+  evidenceContractId.value = contractId ? String(contractId) : 'all'
+  evidenceRiskId.value = 'all'
   drawerOpen.value = true
 }
+function riskContract(risk: ReportRisk) {
+  return snapshot.value?.contracts.find(contract => contract.id === risk.contract_id)
+}
+function riskRectifications(risk: ReportRisk) {
+  const jobId = riskContract(risk)?.job_id
+  return snapshot.value?.rectifications.filter(task => task.risk_id === risk.id
+    && (task.contract_id == null || task.contract_id === risk.contract_id)
+    && task.source_scope !== 'historical'
+    && (task.audit_job_id == null || task.audit_job_id === jobId)) || []
+}
+function reviewRisk(risk: ReportRisk) {
+  const contract = riskContract(risk)
+  if (!contract?.job_id || previewing.value) return
+  persistScope()
+  void router.push({ path: '/audit', query: {
+    contractId: String(risk.contract_id), filename: risk.filename, jobId: String(contract.job_id), riskId: String(risk.id), view: 'results',
+  } })
+}
+const documentOpen = ref(false)
+const documentRisk = ref<ReportRisk | null>(null)
+const documentData = ref<ContractDocument | null>(null)
+const documentLoading = ref(false)
+const documentError = ref('')
+let documentVersion = 0
+let documentController: AbortController | null = null
+function cancelDocument() {
+  documentVersion++
+  documentController?.abort()
+  documentController = null
+}
+async function readDocument(risk: ReportRisk) {
+  if (!canReadDocument.value) return
+  cancelDocument()
+  const version = documentVersion
+  const controller = new AbortController()
+  documentController = controller
+  documentRisk.value = risk
+  documentData.value = null
+  documentError.value = ''
+  documentLoading.value = true
+  documentOpen.value = true
+  try {
+    const result = await getContractDocument(risk.contract_id, controller.signal)
+    if (version !== documentVersion) return
+    if (result.contract_id !== risk.contract_id || typeof result.text !== 'string') throw new Error('正文响应与合同不匹配')
+    documentData.value = result
+  } catch (error) {
+    if (version === documentVersion && !controller.signal.aborted) documentError.value = error instanceof Error ? error.message : '正文加载失败，请重试。'
+  } finally {
+    if (version === documentVersion) { documentLoading.value = false; documentController = null }
+  }
+}
+watch(documentOpen, open => { if (!open) cancelDocument() })
 function location(risk: ReportRisk) {
   return risk.contract_evidence.map(e => {
     const pages = [...new Set((e.anchors || []).map(a => a.page ?? a.page_number).filter(p => p != null))]
     return (e.clause_id || '条款未编号') + (pages.length ? ' · 第' + pages.join('、') + '页' : '') + (e.match_type === 'exact_quote' ? '（精确引文）' : '（近似定位，需核对）')
   }).join('；') || '尚无可靠原文定位'
 }
-onMounted(load)
+function businessReasons(codes: string[] = []) {
+  // 已知原因沿用复核页文案；未知内部编码留在追溯数据中。
+  return [...new Set(codes.map(code => reviewReasonSummary(code)).filter(text => text && !/[A-Za-z_]/.test(text)))].join('；')
+}
+function evidenceExplanation(risk: ReportRisk) {
+  if (isEvidenceVerified(risk)) return '依据与原文已通过当前核验规则，法律判断仍以人工复核为准。'
+  return businessReasons(risk.support_validation_reason_code ? [risk.support_validation_reason_code] : []) || '当前依据尚不足以确认风险判断，请结合合同原文人工核对。'
+}
+function reportApplicability(risk: ReportRisk) {
+  return applicabilityGuidance(risk)
+}
+function decisionExplanation(risk: ReportRisk) {
+  const status = risk.decision_trace?.status
+  const conclusion = status === 'accepted' ? '当前核验条件已满足，仍需记录人工复核意见。'
+    : status === 'rejected' ? '当前风险判断未获证据支持，请核对相关依据。'
+      : status === 'manual_review' ? '当前风险需人工复核。' : '尚未形成可用的核验结论，请人工复核。'
+  const reasons = businessReasons(risk.decision_trace?.reason_codes)
+  return reasons ? `${conclusion}${reasons}。` : conclusion
+}
+onMounted(() => { restoreScope(); void load() })
 onBeforeUnmount(() => {
+  persistScope()
+  cancelDocument()
   disposed = true
   clearTimeout(refreshTimer)
   requestVersion++
@@ -351,36 +458,55 @@ onBeforeUnmount(() => {
           </el-table><p v-else class="muted">当前范围暂无已关联的整改任务。复核风险后可分派责任人和截止日期。</p>
         </section>
         <details class="report-notes"><summary>查看报告范围与统计口径</summary>
-          <p>默认展示全部可见合同；勾选即联动，清空勾选恢复全量。筛选模式仅统计命中合同。导出始终跟随当前看板范围。</p>
+          <p>默认展示全部可见合同；勾选即联动，清空勾选后保持零份并停止预览和导出。需要恢复全量时请选择“全部可见合同”。筛选模式仅统计命中合同。导出始终跟随当前看板范围。</p>
           <p>报告编号 {{ snapshot.report_id }}<template v-if="snapshot.schema_version"> · 数据版本 {{ snapshot.schema_version }}</template></p>
           <template v-if="snapshot.operations"><p>统计日 {{ snapshot.operations.as_of_date }} · {{ snapshot.operations.metric_version }} · 历史数据不足，暂不显示环比。</p><p>{{ snapshot.operations.risk_count_basis }}</p></template>
           <p v-for="note in snapshot.notes" :key="note">{{ note }}</p>
         </details>
       </template>
-      <el-empty v-else-if="contracts.length && !loading && !loadError && !previewing && !previewError" :description="invalidScope ? '当前范围无法展示，请调整筛选条件或合同数量' : '暂无看板数据，请刷新看板重试'" />
+      <el-empty v-else-if="contracts.length && !loading && !loadError && !previewing && !previewError" :description="range === 'selected' && !selected.length ? '尚未勾选合同，请勾选合同或明确选择全部可见合同' : invalidScope ? '当前范围无法展示，请调整筛选条件或合同数量' : '暂无看板数据，请刷新看板重试'" />
     </div>
     <el-drawer v-model="drawerOpen" title="风险证据链" size="min(720px, 100vw)">
       <el-empty v-if="!evidenceRows.length" description="当前范围暂无风险证据" />
-      <article v-for="risk in evidenceRows" :key="risk.id" class="risk-evidence">
+      <nav v-else class="evidence-navigation" aria-label="合同与风险证据导航">
+        <label>合同<select v-model="evidenceContractId" aria-label="合同证据导航" @change="changeEvidenceContract"><option value="all">全部合同</option><option v-for="[id, filename] in evidenceContracts" :key="id" :value="String(id)">C{{ id }} · {{ filename }}</option></select></label>
+        <label>风险<select v-model="evidenceRiskId" aria-label="风险证据导航"><option value="all">当前合同全部风险（{{ contractEvidenceRows.length }} 条）</option><option v-for="risk in contractEvidenceRows" :key="risk.id" :value="String(risk.id)">R{{ risk.id }} · {{ riskTitle(risk) }}</option></select></label>
+      </nav>
+      <article v-for="risk in visibleEvidenceRows" :key="risk.id" class="risk-evidence">
         <div class="section-heading"><h3>R{{ risk.id }} · {{ riskTitle(risk) }}</h3><el-tag :type="risk.level === 'high' ? 'danger' : 'warning'">{{ levelNames[risk.level] || risk.level }}</el-tag></div>
         <p class="muted">{{ risk.category }}</p>
         <RiskEvidenceStatus :risk="risk" />
         <p class="muted">{{ risk.filename }} · {{ risk.agent === 'finance' ? '财务会计' : risk.agent === 'legal' ? '法务专家' : '规则校验' }}</p>
+        <div class="evidence-actions">
+          <el-button v-if="canReadDocument" @click="readDocument(risk)">查看合同原文</el-button>
+          <el-button :disabled="!riskContract(risk)?.job_id || previewing" @click="reviewRisk(risk)">复核此风险</el-button>
+          <el-button v-for="task in riskRectifications(risk)" :key="task.id" :aria-label="'查看整改 ' + rectificationId(task.id)" @click="openRectification(task)">查看整改 {{ rectificationId(task.id) }}</el-button>
+        </div>
         <p>{{ location(risk) }}</p><blockquote>{{ risk.original_text }}</blockquote>
         <dl>
           <dt>风险原因</dt><dd>{{ risk.risk_reason || '未提供' }}</dd>
           <dt>依据</dt><dd>{{ risk.basis || '未提供' }}</dd>
           <dt>核验状态</dt><dd>{{ riskEvidenceMeta(risk).label }} · 原文{{ risk.original_text_verified ? '已核验' : '未核验' }}</dd>
-          <dt>核验记录</dt><dd>{{ validationModeLabel(risk.support_validation_mode) }} · {{ risk.support_validator_version || '版本未记录' }} · {{ risk.support_validation_failed_stage || '阶段未记录' }} · {{ risk.support_validation_reason_code || '原因码未记录' }}</dd>
+          <dt>依据核对说明</dt><dd>{{ evidenceExplanation(risk) }}</dd>
           <dt>人工复核记录</dt><dd v-if="risk.decision_trace?.human_review">操作人ID {{ risk.decision_trace.human_review.operator_id }} · {{ formatReportDateTime(risk.decision_trace.human_review.reviewed_at) }}<p>{{ risk.decision_trace.human_review.reason || '已重置为待复核' }}</p></dd><dd v-else>暂无人工复核记录，人工确认独立于机器证据核验。</dd>
-          <dt>法规适用性</dt><dd><el-tag size="small" :type="applicabilityMeta(risk.applicability_status).type">{{ applicabilityMeta(risk.applicability_status).label }}</el-tag><span v-if="risk.applicability_reason_codes?.length"> · {{ risk.applicability_reason_codes.join('、') }}</span></dd>
-          <dt>规则核验</dt><dd><template v-if="risk.rule_executions?.length"><span v-for="(rule, index) in risk.rule_executions" :key="index"><el-tag size="small" :type="ruleStatusMeta(rule.status).type">{{ ruleStatusMeta(rule.status).label }}</el-tag><span v-if="rule.rule_id"> {{ rule.rule_id }}</span><span v-if="index < risk.rule_executions.length - 1">；</span></span></template><span v-else>待核验</span></dd>
-          <dt>决策结果</dt><dd><el-tag size="small" :type="decisionMeta(risk.decision_trace?.status).type">{{ decisionMeta(risk.decision_trace?.status).label }}</el-tag><span v-if="risk.decision_trace?.reason_codes?.length"> · {{ risk.decision_trace.reason_codes.join('、') }}</span></dd>
+          <dt>法规适用性</dt><dd><el-tag size="small" :type="applicabilityMeta(reportApplicability(risk).displayStatus).type">{{ applicabilityMeta(reportApplicability(risk).displayStatus).label }}</el-tag><p>{{ reportApplicability(risk).explanation }}</p><p v-if="reportApplicability(risk).nextStep">{{ reportApplicability(risk).nextStep }}</p></dd>
+          <dt>规则核验</dt><dd><template v-if="risk.rule_executions?.length"><div v-for="(rule, index) in risk.rule_executions" :key="index"><span>规则 {{ index + 1 }} · </span><el-tag size="small" :type="ruleStatusMeta(rule.status).type">{{ ruleStatusMeta(rule.status).label }}</el-tag><p v-if="rule.calculation">{{ rule.calculation }}</p></div></template><span v-else>待核验</span></dd>
+          <dt>复核提示</dt><dd>{{ decisionExplanation(risk) }}</dd>
           <dt>检索来源</dt><dd><p v-for="(source, index) in risk.rag_sources" :key="index">{{ source.source || source.title || '来源待核实' }}：{{ source.content || source.quote || '正文待核实' }}</p><span v-if="!risk.rag_sources.length">尚无可回读的检索来源</span></dd>
           <dt>修改建议</dt><dd>{{ risk.suggestion }}</dd>
         </dl>
       </article>
     </el-drawer>
+    <el-dialog v-model="documentOpen" :title="`合同原文 · ${documentRisk?.filename || ''}`" width="900px" class="report-document-dialog">
+      <div v-loading="documentLoading" class="document-content">
+        <el-alert v-if="documentError" :title="documentError" type="error" :closable="false"><el-button v-if="documentRisk" @click="readDocument(documentRisk)">重试加载原文</el-button></el-alert>
+        <template v-else-if="documentData">
+          <el-alert v-if="documentRisk?.original_text_verified !== true" title="该风险引用仍是候选文本，请结合完整解析正文人工核对。" type="warning" :closable="false" />
+          <template v-if="documentData.status === 'available' && documentData.text.trim()"><p class="muted">以下为完整解析正文。<template v-if="documentData.source === 'ocr' || documentData.source === 'mixed'">包含 OCR 内容，请与合同原件核对。</template></p><pre class="contract-document" role="region" aria-label="完整解析正文" tabindex="0">{{ documentData.text }}</pre></template>
+          <el-empty v-else :description="documentData.message || '当前没有可回读的解析正文，请前往审查页处理。'" />
+        </template>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
@@ -449,6 +575,13 @@ dd { margin: 7px 0 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .payment-issue { border-left: 3px solid var(--seal); padding: 8px 14px; margin: 15px 0; }
 blockquote { margin: 12px 0; padding: 14px; background: var(--ink-2); border-left: 2px solid var(--brass); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
 .risk-evidence { padding: 5px 0 24px; margin-bottom: 20px; border-bottom: 1px solid var(--line); }
+.evidence-navigation { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
+.evidence-navigation label { display: flex; flex-direction: column; gap: 6px; min-width: 0; color: var(--muted); font-size: 13px; }
+.evidence-navigation select { min-height: 40px; }
+.evidence-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.evidence-actions .el-button + .el-button { margin-left: 0; }
+.document-content { min-height: 120px; }
+.contract-document { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.8; max-height: 60vh; overflow: auto; padding: 16px; background: var(--ink-2); border: 1px solid var(--line); border-radius: var(--r-sm); }
 .report-notes { font-size: 13px; color: var(--muted); margin: 22px 0; }
 .report-notes summary { cursor: pointer; }
 .reports :deep(.el-button) { min-height:40px; }
@@ -458,7 +591,11 @@ fieldset label { display:inline-flex; align-items:center; min-height:40px; gap:5
 @media (max-width: 720px) { .kpi-row { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media (max-width: 720px) { .chart-grid,.elements { grid-template-columns: minmax(0,1fr); } .selection-panel,.evidence-panel { padding: 14px; } h2 { font-size: 20px; } .scope-count { margin-left: 0; } .report-heading { align-items: flex-start; } .export-bar { align-items: flex-start; } .kpi-row article { padding: 12px; } }
 @media (max-width: 720px) {
+  .evidence-navigation { grid-template-columns: minmax(0, 1fr); }
   .filters select,.filters input[type=date],.matrix-count { min-height:40px; }
   .matrix-count,.contract-check { min-width:40px; min-height:40px; }
 }
+</style>
+<style>
+.report-document-dialog { max-width: calc(100vw - 24px); }
 </style>

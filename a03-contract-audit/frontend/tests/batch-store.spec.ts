@@ -281,3 +281,29 @@ test('a late batch response cannot overwrite a newer route target', async () => 
   expect(store.batch?.id).toBe(2)
   expect(store.batch?.status).toBe('review_required')
 })
+
+for (const source of ['files', 'import'] as const) {
+  test(`${source} 创建成功且已终态时清除旧同步错误并记录新时间`, async () => {
+    const completed = { ...batch('review_required', ['review_required']), id: 2 }
+    let reads = 0
+    const store = createBatchStore({
+      ...fakeApi([completed]),
+      getBatch: async () => { reads++; throw new Error('旧批次同步失败') },
+    })()
+    await expect(store.resume(1)).rejects.toThrow('旧批次同步失败')
+    expect(store.syncError).toBe('旧批次同步失败')
+    const oldTimestamp = '2000-01-01T00:00:00.000Z'
+    store.lastSyncedAt = oldTimestamp
+
+    if (source === 'files') await store.create([new File(['合同'], '合同.txt')])
+    else await store.createFromImport([123])
+
+    expect(store.batch?.id).toBe(2)
+    expect(store.syncError).toBe('')
+    expect(store.error).toBe('')
+    expect(store.lastSyncedAt).not.toBe(oldTimestamp)
+    expect(Number.isFinite(Date.parse(store.lastSyncedAt))).toBe(true)
+    expect(store.polling).toBe(false)
+    expect(reads).toBe(1)
+  })
+}

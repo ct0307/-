@@ -869,20 +869,15 @@ def escalate_contract(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("legal", "finance", "admin")),
 ):
-    """三方会审发起：更新合同状态 + 写审计日志。
-
-    语义：当前合同风险等级触发三员会审流程，由法务/财务/管理员发起，
-    审批工作流待集成企业 OA（路线图），当前阶段记录发起操作留痕。
-    """
+    """登记会审需求并留痕；人员协调和审批由现有线下或 OA 流程承接。"""
     contract = _get_contract(db, contract_id, current_user)
-    contract.status = "three_review"
     audit_log.record(
         db,
         user_id=current_user.id,
-        action="三方会审发起",
+        action="登记会审需求",
         target=f"合同#{contract_id}",
-        detail=f"由 {current_user.username}（{current_user.role}）发起，状态更新为 three_review",
+        detail=f"由 {current_user.username}（{current_user.role}）登记会审需求；请另行协调法务、财务和合规人员，审查状态不变",
     )
     db.commit()
-    return {"contract_id": contract_id, "status": "three_review"}
+    return {"contract_id": contract_id, "status": contract.status, "review_request_registered": True}
 

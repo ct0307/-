@@ -357,3 +357,44 @@ test('rejects a concurrent upload before sending another request', async () => {
 
   expect(calls).toBe(1)
 })
+
+for (const mode of ['create', 'append'] as const) {
+  test(`${mode} 成功接收无活动项目的收件箱时清除旧同步错误并记录新时间`, async () => {
+    const store = createImportInboxStore(api({
+      getImport: async () => { throw new Error('旧收件箱同步失败') },
+    }))()
+    if (mode === 'append') await store.create([new File(['首份'], '首份.txt')])
+    await expect(store.resume(batchFixture.id)).rejects.toThrow('旧收件箱同步失败')
+    expect(store.syncError).toBeTruthy()
+    const oldTimestamp = '2000-01-01T00:00:00.000Z'
+    store.lastSyncedAt = oldTimestamp
+
+    await store.create([new File(['新合同'], '新合同.txt')])
+
+    expect(store.batch).toEqual(batchFixture)
+    expect(store.syncError).toBe('')
+    expect(store.error).toBe('')
+    expect(store.lastSyncedAt).not.toBe(oldTimestamp)
+    expect(Number.isFinite(Date.parse(store.lastSyncedAt))).toBe(true)
+    expect(store.polling).toBe(false)
+  })
+}
+
+test('切换新收件箱查询失败时不显示上个批次合同和选择', async () => {
+  const store = createImportInboxStore(api({
+    getImport: async id => {
+      if (id !== batchFixture.id) throw new Error('新批次同步失败')
+      return batchFixture
+    },
+  }))()
+  await store.resume(batchFixture.id)
+  store.toggleSelected(readyItem.id)
+  expect(store.lastSyncedAt).toBeTruthy()
+
+  await expect(store.resume(13)).rejects.toThrow('新批次同步失败')
+
+  expect(store.batch).toBeNull()
+  expect(store.selectedIds).toEqual([])
+  expect(store.lastSyncedAt).toBe('')
+  expect(store.syncError).toBeTruthy()
+})

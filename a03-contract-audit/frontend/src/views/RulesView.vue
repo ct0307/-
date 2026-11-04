@@ -61,18 +61,21 @@ async function delTemplate(t: ContractTemplate) {
 // 新增规则
 const ruleOpen = ref(false)
 const ruleSaving = ref(false)
+const ruleError = ref('')
 const ruleForm = ref({ name: '', dimension: '法律条款合规性', level: 'medium' as AuditRule['level'], agent: '法务 Agent', desc: '' })
 async function submitRule() {
-  if (!ruleForm.value.name) return ElMessage.warning('请填写规则名称')
+  if (ruleSaving.value) return
+  if (!ruleForm.value.name.trim()) return ElMessage.warning('请填写规则名称')
   ruleSaving.value = true
+  ruleError.value = ''
   try {
     const item = await createRule({ ...ruleForm.value })
     rules.value = [item, ...rules.value]
     ruleOpen.value = false
     ruleForm.value = { name: '', dimension: '法律条款合规性', level: 'medium', agent: '法务 Agent', desc: '' }
     ElMessage.success('已新增规则')
-  } catch {
-    ElMessage.error('新增失败（需管理员权限）')
+  } catch (error) {
+    ruleError.value = error instanceof Error ? error.message : '新增失败，请重试'
   } finally {
     ruleSaving.value = false
   }
@@ -81,10 +84,13 @@ async function submitRule() {
 // 新增模板
 const tplOpen = ref(false)
 const tplSaving = ref(false)
+const tplError = ref('')
 const tplForm = ref({ name: '', type: '软件开发外包合同', clausesText: '' })
 async function submitTpl() {
-  if (!tplForm.value.name) return ElMessage.warning('请填写模板名称')
+  if (tplSaving.value) return
+  if (!tplForm.value.name.trim()) return ElMessage.warning('请填写模板名称')
   tplSaving.value = true
+  tplError.value = ''
   try {
     const clauses = tplForm.value.clausesText.split('\n').map((s) => s.trim()).filter(Boolean)
     const item = await createTemplate({ name: tplForm.value.name, type: tplForm.value.type, clauses })
@@ -92,8 +98,8 @@ async function submitTpl() {
     tplOpen.value = false
     tplForm.value = { name: '', type: '软件开发外包合同', clausesText: '' }
     ElMessage.success('已新增模板')
-  } catch {
-    ElMessage.error('新增失败（需管理员权限）')
+  } catch (error) {
+    tplError.value = error instanceof Error ? error.message : '新增失败，请重试'
   } finally {
     tplSaving.value = false
   }
@@ -105,8 +111,8 @@ async function submitTpl() {
     <div class="toolbar">
       <DemoBadge module="rules" />
       <div class="tool-btns">
-        <el-button :icon="'EditPen'" @click="tplOpen = true">新增合同模板</el-button>
-        <el-button type="primary" :icon="'Plus'" @click="ruleOpen = true">新增审查规则</el-button>
+        <el-button :icon="'EditPen'" @click="tplError = ''; tplOpen = true">新增合同模板</el-button>
+        <el-button type="primary" :icon="'Plus'" @click="ruleError = ''; ruleOpen = true">新增审查规则</el-button>
       </div>
     </div>
 
@@ -127,6 +133,7 @@ async function submitTpl() {
         <template #header>
           <div class="panel-head"><span>审查规则库</span><span class="count mono">{{ rules.length }} 条规则</span></div>
         </template>
+        <el-empty v-if="!loading && !rules.length" description="暂无审查规则，可新增规则" :image-size="70" />
         <article v-for="r in rules" :key="r.id" class="rule-item">
           <div class="rule-main">
             <div class="rule-head">
@@ -136,7 +143,7 @@ async function submitTpl() {
               <el-tag v-else size="small" effect="plain" type="success">自定义</el-tag>
             </div>
             <p class="rule-desc">{{ r.desc }}</p>
-            <div class="rule-tags mono"><span>{{ r.dimension }}</span><span>{{ r.agent }}</span></div>
+            <div class="rule-tags"><span>{{ r.dimension }}</span><span>{{ r.agent.replace(' Agent', '') }}审查</span></div>
           </div>
           <el-tooltip v-if="r.builtin" content="内置规则不可删除" placement="top">
             <span><el-button link type="danger" :icon="'Delete'" aria-label="删除规则" disabled /></span>
@@ -149,6 +156,7 @@ async function submitTpl() {
         <template #header>
           <div class="panel-head"><span>合同模板库</span><span class="count mono">{{ templates.length }} 个模板</span></div>
         </template>
+        <el-empty v-if="!loading && !templates.length" description="暂无合同模板，可新增模板" :image-size="70" />
         <article v-for="t in templates" :key="t.id" class="tpl-item">
           <div class="tpl-head">
             <b>{{ t.name }}</b>
@@ -166,8 +174,9 @@ async function submitTpl() {
     </div>
 
     <!-- 新增规则 -->
-    <el-dialog v-model="ruleOpen" title="新增审查规则" width="560px">
-      <el-form label-width="80px">
+    <el-dialog v-model="ruleOpen" title="新增审查规则" width="min(560px, calc(100vw - 24px))" :close-on-click-modal="!ruleSaving" :close-on-press-escape="!ruleSaving" :show-close="!ruleSaving">
+      <el-alert v-if="ruleError" :title="ruleError" type="error" :closable="false" show-icon class="save-error" />
+      <el-form label-position="top" :disabled="ruleSaving">
         <el-form-item label="规则名称"><el-input v-model="ruleForm.name" /></el-form-item>
         <el-form-item label="审查维度">
           <el-select v-model="ruleForm.dimension" style="width: 100%">
@@ -188,23 +197,24 @@ async function submitTpl() {
             <el-option label="低风险" value="low" />
           </el-select>
         </el-form-item>
-        <el-form-item label="负责 Agent">
+        <el-form-item label="审查角色">
           <el-select v-model="ruleForm.agent" style="width: 100%">
-            <el-option label="法务 Agent" value="法务 Agent" />
-            <el-option label="财务 Agent" value="财务 Agent" />
+            <el-option label="法务" value="法务 Agent" />
+            <el-option label="财务" value="财务 Agent" />
           </el-select>
         </el-form-item>
         <el-form-item label="规则描述"><el-input v-model="ruleForm.desc" type="textarea" :rows="3" /></el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="ruleOpen = false">取消</el-button>
-        <el-button type="primary" @click="submitRule">保存</el-button>
+        <el-button :disabled="ruleSaving" @click="ruleOpen = false">取消</el-button>
+        <el-button type="primary" :loading="ruleSaving" @click="submitRule">保存</el-button>
       </template>
     </el-dialog>
 
     <!-- 新增模板 -->
-    <el-dialog v-model="tplOpen" title="新增合同模板" width="560px">
-      <el-form label-width="80px">
+    <el-dialog v-model="tplOpen" title="新增合同模板" width="min(560px, calc(100vw - 24px))" :close-on-click-modal="!tplSaving" :close-on-press-escape="!tplSaving" :show-close="!tplSaving">
+      <el-alert v-if="tplError" :title="tplError" type="error" :closable="false" show-icon class="save-error" />
+      <el-form label-position="top" :disabled="tplSaving">
         <el-form-item label="模板名称"><el-input v-model="tplForm.name" /></el-form-item>
         <el-form-item label="合同类型">
           <el-select v-model="tplForm.type" style="width: 100%">
@@ -216,8 +226,8 @@ async function submitTpl() {
         <el-form-item label="条款清单"><el-input v-model="tplForm.clausesText" type="textarea" :rows="5" placeholder="每行一条条款" /></el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="tplOpen = false">取消</el-button>
-        <el-button type="primary" @click="submitTpl">保存</el-button>
+        <el-button :disabled="tplSaving" @click="tplOpen = false">取消</el-button>
+        <el-button type="primary" :loading="tplSaving" @click="submitTpl">保存</el-button>
       </template>
     </el-dialog>
   </div>
@@ -230,11 +240,14 @@ async function submitTpl() {
   align-items: center;
   gap: 12px;
   margin-bottom: 16px;
+  flex-wrap: wrap;
 }
 .tool-btns {
   display: flex;
   gap: 10px;
+  flex-wrap: wrap;
 }
+.save-error { margin-bottom: 16px; }
 .rules-grid {
   display: grid;
   grid-template-columns: 1.15fr 0.85fr;
@@ -261,15 +274,18 @@ async function submitTpl() {
 }
 .rule-main {
   flex: 1;
+  min-width: 0;
 }
 .rule-head {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
 }
 .rule-head b {
   color: var(--ivory);
   font-size: 14px;
+  overflow-wrap: anywhere;
 }
 .rule-desc {
   margin: 6px 0;
@@ -280,6 +296,7 @@ async function submitTpl() {
 .rule-tags {
   display: flex;
   gap: 8px;
+  flex-wrap: wrap;
 }
 .rule-tags span {
   font-size: 11px;
@@ -299,10 +316,12 @@ async function submitTpl() {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
 }
 .tpl-head b {
   color: var(--ivory);
   font-size: 14px;
+  overflow-wrap: anywhere;
 }
 .clause-list {
   margin: 8px 0 0;
@@ -313,6 +332,7 @@ async function submitTpl() {
   font-size: 12px;
   color: var(--ivory-dim);
   padding: 3px 0;
+  overflow-wrap: anywhere;
 }
 @media (max-width: 1180px) {
   .rules-grid {

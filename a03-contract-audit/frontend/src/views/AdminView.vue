@@ -26,6 +26,7 @@ import type {
   LookupItem,
 } from '@/api/admin'
 import DemoBadge from '@/components/common/DemoBadge.vue'
+import { auditLogMatchesDateRange } from '@/utils/configuration-presentation'
 
 const modules = ref<string[]>([])
 const roles = ref<AccessRole[]>([])
@@ -66,10 +67,9 @@ onMounted(() => {
 
 const filteredLogs = computed(() => {
   const kw = keyword.value.trim()
-  const [from, to] = logDateRange.value ?? [null, null]
   return logs.value.filter((l) => {
     const kwOk = !kw || l.action.includes(kw) || l.user.includes(kw)
-    const dateOk = !from || !to || (l.time >= from.toISOString().slice(0, 10) && l.time <= to.toISOString().slice(0, 10))
+    const dateOk = auditLogMatchesDateRange(l.time, logDateRange.value)
     return kwOk && dateOk
   })
 })
@@ -362,11 +362,11 @@ function exportCsv() {
 
     <el-tabs v-else v-model="activeTab" class="admin-tabs">
       <!-- ── Tab 1：角色权限配置 ── -->
-      <el-tab-pane label="角色权限配置" name="matrix">
+      <el-tab-pane label="角色权限说明" name="matrix">
         <el-card shadow="never">
           <template #header>
             <div class="panel-head">
-              <span>RBAC 权限矩阵</span>
+              <span>角色权限一览（只读）</span>
               <el-tag size="small" type="info">{{ roles.length }} 个角色 × {{ modules.length }} 个模块</el-tag>
             </div>
           </template>
@@ -413,6 +413,7 @@ function exportCsv() {
                 />
                 <el-input
                   v-model="keyword"
+                  aria-label="搜索审计操作或用户"
                   placeholder="搜索操作 / 用户"
                   :prefix-icon="'Search'"
                   size="small"

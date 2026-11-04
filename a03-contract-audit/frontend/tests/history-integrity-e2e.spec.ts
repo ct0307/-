@@ -56,6 +56,35 @@ async function setup(page:Page, role='legal') {
   await expect(page.getByRole('row').filter({hasText:'失败合同.txt'})).toBeVisible()
 }
 
+test('历史列表读取失败保留错误与重试，不显示假空结果', async ({ page }) => {
+  await setup(page)
+  await page.route('**/api/v1/contracts', route => route.fulfill({ status: 503, json: { detail: '历史服务暂不可用' } }))
+  await page.reload()
+  await expect(page.getByRole('alert').filter({ hasText: '历史记录加载失败' })).toBeVisible()
+  await expect(page.getByText('无匹配记录', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('共 0 条记录', { exact: true })).toHaveCount(0)
+  await page.unroute('**/api/v1/contracts')
+  await page.getByRole('button', { name: '重试加载历史记录' }).click()
+  await expect(page.getByRole('row').filter({ hasText: '失败合同.txt' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '重试加载历史记录' })).toHaveCount(0)
+})
+
+test('历史风险展示原因和独立证据状态，未定位文本明确标为候选', async ({ page }) => {
+  await setup(page)
+  await page.route('**/302/risks?**', route => route.fulfill({ json: [{ ...risk, original_text_verified: false, risk_reason: '付款先于验收，可能无法回收预付款。', review_status: 'confirmed', evidence_status: 'supported', support_relation_status: 'supported' }] }))
+  await page.getByRole('row').filter({ hasText: '完整合同.txt' }).click()
+  const drawer = page.getByRole('dialog', { name: '风险详情 · 完整合同.txt' })
+  await expect(drawer).toContainText('付款先于验收，可能无法回收预付款。')
+  await expect(drawer).toContainText('候选文本（原文定位待核对）')
+  await expect(drawer.locator('.evidence-status')).toContainText('原文定位')
+  await expect(drawer.locator('.evidence-status')).toContainText('待核对')
+  await expect(drawer.locator('.evidence-status')).toContainText('支持关系')
+  await expect(drawer.locator('.evidence-status')).toContainText('待核验')
+  await expect(drawer.locator('.evidence-status')).toContainText('人工处理')
+  await expect(drawer.locator('.evidence-status')).toContainText('已确认')
+  await expect(drawer.getByRole('button', { name: '查看合同原文与批注' })).toBeVisible()
+})
+
 test('失败、旧响应与低覆盖不能显示低风险，完整零候选保留未发现风险',async({page})=>{
   await setup(page)
   for(const name of ['失败合同.txt','旧响应合同.txt','低覆盖合同.txt']) {

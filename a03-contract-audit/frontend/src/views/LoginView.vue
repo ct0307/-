@@ -3,6 +3,7 @@ import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
+import { isAxiosError } from 'axios'
 import { useAuthStore } from '@/stores/auth'
 
 const router = useRouter()
@@ -11,6 +12,7 @@ const auth = useAuthStore()
 const formRef = ref<FormInstance>()
 const form = reactive({ username: '', password: '' })
 const loading = ref(false)
+const loginError = ref('')
 
 const isDev = import.meta.env.DEV
 
@@ -21,15 +23,19 @@ const rules: FormRules = {
 }
 
 async function onSubmit() {
+  if (loading.value) return
   const valid = await formRef.value?.validate().catch(() => false)
-  if (!valid) return
+  if (!valid || loading.value) return
   loading.value = true
+  loginError.value = ''
   try {
     await auth.login(form.username, form.password)
     ElMessage.success('登录成功')
     router.push('/dashboard')
-  } catch {
-    ElMessage.error('用户名或密码错误')
+  } catch (error) {
+    loginError.value = isAxiosError(error) && error.response?.status === 401
+      ? '用户名或密码错误，请检查后重试'
+      : error instanceof Error ? error.message : '登录服务暂不可用，请稍后重试'
   } finally {
     loading.value = false
   }
@@ -70,19 +76,23 @@ async function onSubmit() {
           </div>
         </div>
         <p class="form-lead">账号登录</p>
-        <el-form ref="formRef" :model="form" :rules="rules" @submit.prevent="onSubmit">
-          <el-form-item prop="username">
+        <el-alert v-if="loginError" class="login-error" :title="loginError" type="error" :closable="false" show-icon />
+        <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @submit.prevent="onSubmit">
+          <el-form-item prop="username" label="用户名" for="login-username">
             <el-input
+              id="login-username"
               v-model="form.username"
               placeholder="用户名"
               size="large"
               name="username"
               autocomplete="username"
+              :spellcheck="false"
               :prefix-icon="'User'"
             />
           </el-form-item>
-          <el-form-item prop="password">
+          <el-form-item prop="password" label="密码" for="login-password">
             <el-input
+              id="login-password"
               v-model="form.password"
               type="password"
               placeholder="密码"
@@ -91,15 +101,14 @@ async function onSubmit() {
               name="password"
               autocomplete="current-password"
               :prefix-icon="'Lock'"
-              @keyup.enter="onSubmit"
             />
           </el-form-item>
           <el-button
             type="primary"
+            native-type="submit"
             size="large"
             style="width: 100%"
             :loading="loading"
-            @click="onSubmit"
           >
             登 录
           </el-button>
@@ -114,10 +123,11 @@ async function onSubmit() {
 <style scoped>
 /* 整体：左右分栏，填满视口，天然随屏缩放，卡片不再飘 */
 .login-shell {
-  height: 100vh;
+  min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
-  overflow: hidden;
 }
+.login-error { margin-bottom: 18px; }
 
 /* ============ 左：品牌展示区 ============ */
 .brand-pane {

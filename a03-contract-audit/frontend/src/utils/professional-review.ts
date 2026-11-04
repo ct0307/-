@@ -38,7 +38,9 @@ export function reviewReasonSummary(reason?: string | null, limit = 100): string
   return summary.length > limit ? `${summary.slice(0, limit - 1)}…` : summary
 }
 
-export function applicabilityGuidance(risk: Pick<RiskOut, 'applicability_status' | 'applicability_reason_codes'> & Partial<Pick<RiskOut, 'rag_sources'>>) {
+export function applicabilityGuidance(risk: Pick<RiskOut, 'applicability_status' | 'applicability_reason_codes'> & {
+  rag_sources?: Array<Pick<RiskOut['rag_sources'][number], 'reliable' | 'applicability_status'>>
+}) {
   const statusByReason: Record<string, string> = {
     AS_OF_DATE_UNKNOWN: 'unknown_as_of',
     SOURCE_EXPIRED: 'expired',

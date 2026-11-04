@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
+import { ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import { getRectificationParticipants } from '@/api/rectify'
 import type { RectificationParticipant, RectificationPlan } from '@/mock/rectify'
@@ -19,9 +21,14 @@ const emit = defineEmits<{
 const form = ref<FormInstance>()
 // 明确挑选计划字段，避免完整任务对象中的状态、证据等字段进入更新请求。
 function planValues(value?: Partial<RectificationPlan>): RectificationPlan {
-  return { owner: value?.owner ?? '', collaborators: [...(value?.collaborators ?? [])], due: value?.due ?? '', note: value?.note ?? '', acceptance_criteria: value?.acceptance_criteria ?? '', contract_stage: value?.contract_stage || 'unknown', handling_method: value?.handling_method || (value?.contract_stage === 'signed' ? 'supplement' : 'revision') }
+  const stage = value?.contract_stage || 'unknown'
+  const method = value?.handling_method || (stage === 'signed' ? 'supplement' : 'revision')
+  return { owner: value?.owner ?? '', collaborators: [...(value?.collaborators ?? [])], due: value?.due ?? '', note: value?.note ?? '', acceptance_criteria: value?.acceptance_criteria ?? '', contract_stage: stage, handling_method: stage === 'unsigned' ? 'revision' : stage === 'signed' && method === 'revision' ? 'supplement' : method }
 }
 const draft = reactive<RectificationPlan>(planValues())
+const baseline = ref(JSON.stringify(planValues()))
+const dirty = computed(() => JSON.stringify(planValues(draft)) !== baseline.value)
+const confirmingClose = ref(false)
 const participants = ref<RectificationParticipant[]>([])
 const loading = ref(false)
 const loadError = ref('')
@@ -50,13 +57,54 @@ async function loadParticipants() {
 }
 watch(() => props.modelValue, open => {
   if (!open) { generation++; return }
-  Object.assign(draft, planValues(props.initial))
+  const values = planValues(props.initial)
+  baseline.value = JSON.stringify(values)
+  Object.assign(draft, values)
   form.value?.clearValidate()
   void loadParticipants()
-})
+}, { immediate: true })
 watch(() => draft.contract_stage, stage => {
   if (stage === 'signed' && draft.handling_method === 'revision') draft.handling_method = 'supplement'
   if (stage === 'unsigned') draft.handling_method = 'revision'
+})
+async function allowClose() {
+  if (!props.modelValue) return true
+  if (props.saving || confirmingClose.value) return false
+  if (dirty.value) {
+    confirmingClose.value = true
+    try {
+      await ElMessageBox.confirm('尚有未保存的整改计划，放弃后将恢复已保存内容。', '放弃整改计划修改？', {
+        confirmButtonText: '放弃修改', cancelButtonText: '继续编辑', type: 'warning',
+        closeOnClickModal: false, closeOnPressEscape: false,
+      })
+    } catch { return false }
+    finally { confirmingClose.value = false }
+  }
+  return !props.saving
+}
+async function requestClose(done?: () => void) {
+  if (!await allowClose()) return
+  if (done) done()
+  else emit('update:modelValue', false)
+}
+// 父页切换合同、浏览器返回和跨页导航都可能直接卸载弹窗。
+async function allowNavigation() {
+  if (!props.modelValue) return true
+  if (!await allowClose()) return false
+  emit('update:modelValue', false)
+  return true
+}
+onBeforeRouteUpdate(allowNavigation)
+onBeforeRouteLeave(allowNavigation)
+function protectPageUnload(event: BeforeUnloadEvent) {
+  if (!props.modelValue || !dirty.value && !props.saving) return
+  event.preventDefault()
+  event.returnValue = ''
+}
+onMounted(() => window.addEventListener('beforeunload', protectPageUnload))
+onBeforeUnmount(() => {
+  generation++
+  window.removeEventListener('beforeunload', protectPageUnload)
 })
 async function save() {
   if (!(await form.value?.validate().catch(() => false))) return
@@ -70,7 +118,7 @@ async function save() {
 </script>
 
 <template>
-  <el-dialog :model-value="modelValue" title="整改计划" width="600px" class="rectification-plan-dialog" :close-on-click-modal="!saving" :close-on-press-escape="!saving" @update:model-value="emit('update:modelValue', $event)">
+  <el-dialog :model-value="modelValue" title="整改计划" width="600px" class="rectification-plan-dialog" :close-on-click-modal="!saving" :close-on-press-escape="!saving" :before-close="requestClose" @update:model-value="emit('update:modelValue', $event)">
     <el-alert v-if="confirmed" type="success" :closable="false" title="风险已确认，请明确整改计划后生成任务。" />
     <el-alert v-if="error" type="error" :closable="false" :title="error" role="alert" />
     <el-alert v-if="loadError" type="error" :closable="false" :title="loadError"><el-button link @click="loadParticipants">重新加载人员</el-button></el-alert>
@@ -88,7 +136,7 @@ async function save() {
       </div>
       <p class="plan-hint">已签署合同通过补充协议或履约措施处理；上传材料保留原件。合同阶段待确认时可保存计划，确认后才能提交整改。</p>
     </el-form>
-    <template #footer><el-button :disabled="saving" @click="emit('update:modelValue', false)">稍后处理</el-button><el-button type="primary" :loading="saving" :disabled="!!loadError || loading" @click="save">保存整改计划</el-button></template>
+    <template #footer><el-button :disabled="saving" @click="requestClose()">稍后处理</el-button><el-button type="primary" :loading="saving" :disabled="!!loadError || loading" @click="save">保存整改计划</el-button></template>
   </el-dialog>
 </template>
 

@@ -5,7 +5,7 @@ import { computed, ref, watch, onScopeDispose } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useRouter, useRoute } from 'vue-router'
 import { getAuditStatus } from '@/api/contract'
-import { workflowExplanation, agentLabel } from '@/utils/workflow-presentation'
+import { workflowExplanation, directedReviewLabel, agentLabel } from '@/utils/workflow-presentation'
 import { useAuditSessionStore } from '@/stores/audit-session'
 import client from '@/api/client'
 import {
@@ -31,7 +31,10 @@ const restoring = ref(false)
 let restoreEpoch = 0
 let restoreRequest: AbortController | null = null
 let ownsSessionLoad = false
-const isLive = computed(() => !restoring.value && !restoreError.value && session.step >= 2 && session.contractId !== null)
+const selectedContract = ref<{ id: number; filename: string } | null>(null)
+const isLive = computed(() => !restoring.value && !restoreError.value && session.step >= 2
+  && session.contractId !== null && selectedContract.value?.id === session.contractId && workflow.value?.state !== 'not_available')
+const unavailableWorkflow = computed(() => !restoring.value && !restoreError.value && !!selectedContract.value && workflow.value?.state === 'not_available')
 const restoreError = ref('')
 async function restore() {
   const epoch = ++restoreEpoch
@@ -42,13 +45,20 @@ async function restore() {
   restoreRequest = request
   restoring.value = true
   restoreError.value = ''
+  selectedContract.value = null
+  workflow.value = null
   try {
     const id = Number(route.query.contractId)
     if (Number.isInteger(id) && id > 0 && (session.contractId !== id || session.step < 2)) {
       if (session.busy || session.hasActiveAudit) throw new Error('请先完成当前审查任务，再切换合同')
       const status = await getAuditStatus(id, undefined, request.signal)
       if (epoch !== restoreEpoch) return
-      if (!status.job_id || !['done', 'review_required'].includes(status.status)) throw new Error('所选合同尚无完整审查结果，请进入合同审查继续处理')
+      if (!status.job_id) {
+        selectedContract.value = { id, filename: String(route.query.filename || `合同 ${id}`) }
+        await restoreWorkflow()
+        return
+      }
+      if (!['done', 'review_required'].includes(status.status)) throw new Error('所选合同尚无完整审查结果，请进入合同审查继续处理')
       ownsSessionLoad = true
       await session.loadCompletedAudit(id, String(route.query.filename || `合同 ${id}`), status.job_id)
     } else {
@@ -57,6 +67,7 @@ async function restore() {
     }
     if (epoch !== restoreEpoch) return
     ownsSessionLoad = false
+    if (session.contractId) selectedContract.value = { id: session.contractId, filename: session.filename }
     await restoreWorkflow()
   }
   catch (error) { if (epoch === restoreEpoch) restoreError.value = error instanceof Error ? error.message : '审查结果恢复失败' }
@@ -83,11 +94,11 @@ const workflowStateLabel = computed(() => {
     review_changed: '意见已变化', published: '已发布' })[workflow.value?.state || 'not_available']
 })
 async function restoreWorkflow() {
-  if (!session.contractId) return
-  const id = session.contractId
+  const id = selectedContract.value?.id
+  if (!id) return
   const epoch = restoreEpoch
   workflowLoading.value = true; workflowError.value = ''
-  try { const result = await getWorkflow(id); if (epoch === restoreEpoch && id === session.contractId) workflow.value = result }
+  try { const result = await getWorkflow(id); if (epoch === restoreEpoch && id === selectedContract.value?.id) workflow.value = result }
   catch (error) { if (epoch === restoreEpoch) workflowError.value = error instanceof Error ? error.message : '工作流状态加载失败' }
   finally { if (epoch === restoreEpoch) workflowLoading.value = false }
 }
@@ -138,7 +149,7 @@ async function refreshFinalReview() {
 
 // 未选择合同不注入演示风险。
 const risks = computed<RiskOut[]>(() => isLive.value ? session.risks : [])
-const contractName = computed(() => isLive.value ? session.filename : '')
+const contractName = computed(() => selectedContract.value?.filename || '')
 
 // 按 Agent 分组
 function risksOf(agent: AgentKey) {
@@ -222,7 +233,10 @@ const tierList = computed(() =>
   (Object.keys(RISK_TIERS) as TierKey[]).map((key) => {
     const items = risks.value.filter((r) => tierOf(r) === key)
     const extraConflicts = key === 'red' ? conflictCount.value : 0
-    return { meta: RISK_TIERS[key], items, count: items.length + extraConflicts }
+    const meta = key === 'red' ? { ...RISK_TIERS[key], actionLabel: '登记会审需求',
+      intervention: '建议法务、财务与合规共同复核；本系统仅登记会审需求',
+      approvers: '由经办人另行协调法务、财务与合规人员' } : RISK_TIERS[key]
+    return { meta, items, count: items.length + extraConflicts }
   }),
 )
 
@@ -239,18 +253,19 @@ async function onTierAction(key: TierKey) {
     return
   }
   if (key === 'red') {
-    // 三方会审 → 有真实会话才调接口，否则降级提示
+    // 仅登记需求；人员协调和审批仍沿用现有流程。
     if (!isLive.value || !session.contractId) {
-      ElMessage.warning('请先完成合同审查，再发起三方会审')
+      ElMessage.warning('请先完成合同审查，再登记会审需求')
       return
     }
     if (escalating.value) return
     escalating.value = true
     try {
       await client.patch(`/contracts/${session.contractId}/escalate`)
-      ElMessage.success('已发起三方会审，操作已记录审计日志')
-    } catch {
-      ElMessage.error('发起失败，请检查网络或权限')
+      ElMessage.success('已登记会审需求，请另行协调参会人员。')
+      await restoreWorkflow()
+    } catch (error) {
+      ElMessage.error(error instanceof Error ? error.message : '登记失败，请检查网络或权限')
     } finally {
       escalating.value = false
     }
@@ -261,6 +276,16 @@ function goAudit() {
   const requestedId = Number(route.query.contractId)
   const id = Number.isInteger(requestedId) && requestedId > 0 ? requestedId : session.contractId
   router.push({ path: '/audit', query: id ? { contractId: String(id), filename: id === session.contractId ? session.filename : String(route.query.filename || `合同 ${id}`), view: 'results' } : {} })
+}
+function recoverWorkflow() {
+  if (workflow.value?.recovery_action === 'wait' && workflow.value.recovery_batch_id) {
+    void router.push({ path: '/audit', query: { batch: String(workflow.value.recovery_batch_id) } })
+    return
+  }
+  const current = selectedContract.value
+  if (!current) return
+  void router.push({ path: '/audit', query: { contractId: String(current.id),
+    filename: current.filename, view: 'results', ...(workflow.value?.recovery_action === 'wait' ? {} : { reaudit: '1' }) } })
 }
 watch(() => route.query.contractId, restore, { immediate: true })
 </script>
@@ -274,91 +299,73 @@ watch(() => route.query.contractId, restore, { immediate: true })
     <div class="page-head">
       <div class="src-badge" :class="{ live: isLive }">
         <span class="dot" />
-        {{ isLive ? '真实审查会话' : '尚未选择审查结果' }}
+        {{ isLive ? '真实审查会话' : unavailableWorkflow ? '待重新审查' : '尚未选择审查结果' }}
       </div>
       <div class="head-right">
         <span class="mono contract-name">{{ contractName }}</span>
-        <el-button v-if="!isLive" size="small" :icon="'MagicStick'" @click="goAudit">
+        <el-button v-if="!isLive && !unavailableWorkflow" size="small" :icon="'MagicStick'" @click="goAudit">
           去上传合同并审查
         </el-button>
       </div>
     </div>
 
-    <!-- Agent 名片：职责 / 关注维度 / 统计（去掉 RAG 主题和 Prompt 技术细节） -->
-    <div class="agent-cards">
-      <el-card
-        v-for="a in agentList"
-        :key="a.key"
-        shadow="never"
-        class="agent-card"
-        :style="{ '--accent': a.accent }"
-      >
-        <div class="agent-card-head">
-          <div class="agent-title">
-            <el-icon :size="22"><component :is="a.icon" /></el-icon>
-            <div>
-              <b>{{ a.name }}</b>
-              <small>{{ a.role }}</small>
-            </div>
-          </div>
-          <div class="agent-stat mono">
-            <span>{{ statsOf(a.key).count }}</span>
-            <em>检出</em>
-          </div>
-        </div>
-
-        <div class="agent-section">
-          <h4>关注维度</h4>
-          <div class="chip-row">
-            <span v-for="f in a.focus" :key="f" class="chip">{{ f }}</span>
-          </div>
-        </div>
-
-        <div class="agent-mini-kpis">
-          <div><span>高风险</span><strong class="seal-num">{{ statsOf(a.key).high }}</strong></div>
-          <div><span>依据已核验</span><strong>{{ statsOf(a.key).supported }}</strong></div>
-        </div>
-      </el-card>
-    </div>
-
     <!-- 无真实会话：引导用户先完成合同审查 -->
-    <div v-if="!isLive" class="no-data-guide">
+    <div v-if="!isLive && !unavailableWorkflow" class="no-data-guide">
       <el-icon :size="36"><DocumentChecked /></el-icon>
       <p>在合同审查中打开已完成的结果，即可查看真实协作分析；刷新后自动恢复。</p>
       <el-button size="small" @click="router.push('/reports')">从报表选择合同</el-button>
       <el-button type="primary" size="small" @click="goAudit">去上传合同并审查</el-button>
     </div>
 
-    <!-- 以下仅在有真实审查会话时展示 -->
-    <template v-if="isLive">
-
-    <el-card shadow="never" class="workflow-card" v-loading="workflowLoading">
+    <el-card v-if="isLive || unavailableWorkflow" shadow="never" class="workflow-card" v-loading="workflowLoading">
       <template #header><div class="card-head"><span>审查工作流 · 主风险与终审</span><el-tag size="small" :type="workflow?.state === 'published' ? 'success' : workflow?.state === 'stale' ? 'danger' : 'warning'">{{ workflowStateLabel }}</el-tag></div></template>
       <el-alert v-if="workflowError" :title="workflowError" type="error" :closable="false" />
-      <el-empty v-else-if="workflow?.state === 'not_available'" :description="workflow.message || '当前代次尚无工作流快照，请先完成审查'" />
+      <el-alert v-else-if="workflow?.state === 'not_available'" title="当前合同需重新审查后继续终审" type="warning" :closable="false">
+        <p>{{ workflow.message || '当前代次尚无工作流快照，请先完成审查。' }}</p>
+        <p>请重新审查当前合同，再进行人工复核与终审。</p>
+        <el-button type="primary" @click="recoverWorkflow">重新审查当前合同</el-button>
+      </el-alert>
       <template v-else-if="workflow">
         <p class="status-note">主风险 {{ workflow.groups?.length || 0 }} 项 · 待复核风险 {{ workflow.pending_count || 0 }} 项 · 定向复查 {{ workflow.directed_reviews?.length || 0 }} 项</p>
+        <div class="workflow-next-actions">
+          <el-alert v-if="workflow.state === 'stale'" title="当前结果已失效，请先恢复有效审查" type="warning" :closable="false">
+            <ul v-if="workflow.stale_reasons?.length" class="stale-reasons"><li v-for="reason in workflow.stale_reasons" :key="reason.code">{{ reason.message }}</li></ul>
+            <p v-else class="status-note">当前结果与合同、资料或任务状态不一致，请重新审查后继续终审。</p>
+            <el-button type="primary" @click="recoverWorkflow">{{ workflow.recovery_action === 'wait' ? '查看当前审查进度' : '重新审查当前合同' }}</el-button>
+          </el-alert>
+          <template v-else>
+            <p v-if="workflow.pending_count" class="status-note">请先逐项完成人工复核，再进行终审发布。</p>
+            <el-button v-if="workflow.pending_count" type="primary" @click="goAudit">逐项复核风险</el-button>
+            <el-alert v-if="missingRectifications.length" title="需修改风险尚未关联整改任务，请先补齐" type="warning" :closable="false">
+              <ul><li v-for="risk in missingRectifications" :key="risk.risk_id">{{ risk.category }} · 风险 #{{ risk.risk_id }}</li></ul>
+              <el-button @click="goAudit">补齐整改计划</el-button>
+            </el-alert>
+            <el-button v-if="workflow.can_finalize && workflow.state !== 'published'" type="primary" :disabled="workflowLoading || finalizationBlocked" @click="openFinalReview">填写终审并发布</el-button>
+            <el-button v-else-if="workflow.state === 'published'" disabled>已完成终审发布</el-button>
+          </template>
+        </div>
         <p v-if="workflow.state === 'published'" class="status-note">当前合同第 {{ workflow.generation ?? '未知' }} 代人工终审已发布。发布记录保留本次复核范围，不代表所有依据均已核验通过。</p>
         <div v-if="workflow.groups?.length" class="workflow-groups"><span v-for="group in workflow.groups" :key="group.issue_id" class="workflow-group">{{ group.category }} · {{ group.agents.map(agentLabel).join(' / ') }}</span></div>
-        <p v-if="workflow.conflicts?.length" class="status-note"><template v-if="workflow.state === 'published'">已记录 {{ workflow.conflicts.length }} 项冲突的人工裁决；模型复查记录仍保留供追溯。</template><template v-else>仍有 {{ workflow.conflicts.length }} 项冲突需要人工裁决；模型复查不能替代终审。</template></p>
+        <p v-if="workflow.conflicts?.length" class="status-note"><template v-if="workflow.state === 'published'">已记录 {{ workflow.conflicts.length }} 项待核事项的人工处理意见；复查记录仍保留供追溯。</template><template v-else>仍有 {{ workflow.conflicts.length }} 项待核事项需记录人工处理意见；自动复查不能替代终审。</template></p>
         <p v-for="conflict in workflow.conflicts" :key="conflict.id" class="status-note">{{ conflict.id }} · {{ workflowExplanation(conflict.trigger) }}：{{ workflowExplanation(conflict.note) }}</p>
-        <p v-for="review in workflow.directed_reviews" :key="review.check_id" class="status-note">{{ review.check_id }} · {{ review.target_agent === 'legal' ? '法务' : review.target_agent === 'finance' ? '财务' : '人工' }}复查：{{ review.status !== 'reviewed' ? '需人工核验' : review.verdict === 'agree' ? '事实意见一致' : '事实意见不一致' }}</p>
-        <el-alert v-if="missingRectifications.length" title="需修改风险尚未关联整改任务，请先补齐" type="warning" :closable="false">
-          <ul><li v-for="risk in missingRectifications" :key="risk.risk_id">{{ risk.category }} · 风险 #{{ risk.risk_id }}</li></ul>
-          <el-button @click="goAudit">补齐整改计划</el-button>
-        </el-alert>
-        <p v-if="workflow.pending_count" class="status-note">请先逐项完成人工复核，再进行终审发布。</p>
-        <el-button v-if="workflow.can_finalize && workflow.state !== 'published'" type="primary" :disabled="workflowLoading || finalizationBlocked" @click="openFinalReview">填写终审并发布</el-button>
-        <el-button v-else-if="workflow.state === 'published'" disabled>已完成终审发布</el-button>
-        <details class="workflow-technical"><summary>技术详情与复查记录</summary>
-          <p v-if="workflow.budget" class="status-note">调用预算 {{ workflow.budget.calls || 0 }} / {{ workflow.budget.max_calls || 0 }}</p>
-          <p v-for="conflict in workflow.conflicts" :key="conflict.id" class="status-note">{{ conflict.id }} · {{ conflict.trigger }}：{{ conflict.note }}</p>
-          <p v-for="review in workflow.directed_reviews" :key="review.check_id" class="status-note">{{ review.check_id }} · {{ review.reason_code }} · {{ review.status }}</p>
-        </details>
+        <div v-for="review in workflow.directed_reviews" :key="review.check_id" class="workflow-review-item">
+          <p class="status-note">{{ review.check_id }} · {{ review.target_agent === 'legal' ? '法务' : review.target_agent === 'finance' ? '财务' : '人工' }}复查：{{ directedReviewLabel(review) }}</p>
+          <p v-if="review.reason_code" class="status-note">{{ workflowExplanation(review.reason_code) }}</p>
+        </div>
+        <section v-if="workflow.review?.comment" class="human-review-record" aria-label="人工终审记录">
+          <h3>人工终审记录</h3>
+          <p v-if="workflow.reviewed_at" class="status-note">{{ new Date(workflow.reviewed_at).toLocaleString('zh-CN') }}</p>
+          <p class="status-note">终审意见：{{ workflow.review.comment }}</p>
+          <p v-if="workflow.review.quality_comment" class="status-note">质量核验：{{ workflow.review.quality_comment }}</p>
+          <p v-for="(comment, checkId) in workflow.review.conflict_resolutions" :key="checkId" class="status-note">{{ checkId }} 人工意见：{{ comment }}</p>
+        </section>
       </template>
       <el-empty v-else description="当前代次尚无工作流快照，请先完成审查" />
       <el-button :disabled="workflowLoading" @click="restoreWorkflow">刷新工作流</el-button>
     </el-card>
+
+    <!-- 以下仅在有真实审查会话时展示 -->
+    <template v-if="isLive">
 
     <!-- 交叉验证 / 冲突消解：协同核心，展示跨 Agent 触发 -->
     <el-card shadow="never" class="cross-card">
@@ -392,7 +399,6 @@ watch(() => route.query.contractId, restore, { immediate: true })
             <p><b>触发条件</b>{{ workflowExplanation(c.trigger) }}</p>
             <p><b>核对建议</b>{{ workflowExplanation(c.action) }}</p>
             <p class="cross-note"><b>检查说明</b><span>{{ workflowExplanation(c.note) }}</span></p>
-            <details v-if="[c.trigger, c.action, c.note].some(value => /\b[A-Z][A-Z0-9_]{3,}\b/.test(value))" class="workflow-technical"><summary>查看原始复查记录</summary><p>{{ c.trigger }} · {{ c.action }} · {{ c.note }}</p></details>
           </div>
         </article>
       </div>
@@ -424,7 +430,7 @@ watch(() => route.query.contractId, restore, { immediate: true })
             <dd>{{ t.meta.criteria }}</dd>
             <dt>介入策略</dt>
             <dd>{{ t.meta.intervention }}</dd>
-            <dt>审批人</dt>
+            <dt>参与建议</dt>
             <dd>{{ t.meta.approvers }}</dd>
           </dl>
           <ul v-if="t.items.length" class="tier-items">
@@ -440,13 +446,14 @@ watch(() => route.query.contractId, restore, { immediate: true })
           <!-- C2：红档 disabled 时加 tooltip 说明原因 -->
           <el-tooltip
             :disabled="!(t.meta.key === 'red' && t.count === 0)"
-            content="当前无红档风险，无需发起三方会审"
+            content="当前无红档风险，无需登记会审需求"
             placement="top"
           >
             <span style="display: inline-block">
               <el-button
                 class="tier-btn"
                 :disabled="t.count === 0"
+                :loading="t.meta.key === 'red' && escalating"
                 :type="t.meta.key === 'red' ? 'danger' : 'default'"
                 size="small"
                 @click="onTierAction(t.meta.key)"
@@ -461,6 +468,7 @@ watch(() => route.query.contractId, restore, { immediate: true })
         系统按证据状态和风险等级安排人工介入：原文与依据已核验的低风险进入绿档，黄档逐条核实，红档建议三方共同复核。
         分档结果仅供辅助，最终以人工复核为准。
       </p>
+      <p class="disclaimer">登记仅保存需求和操作记录；请另行协调法务、财务与合规人员，审批沿用现有线下或 OA 流程。</p>
     </el-card>
 
     <!-- 协同总览 KPI -->
@@ -519,6 +527,20 @@ watch(() => route.query.contractId, restore, { immediate: true })
       </section>
     </div>
 
+    <details class="agent-introduction">
+      <summary>查看审查分工与关注范围</summary>
+      <div class="agent-cards">
+        <el-card v-for="a in agentList" :key="a.key" shadow="never" class="agent-card" :style="{ '--accent': a.accent }">
+          <div class="agent-card-head">
+            <div class="agent-title"><el-icon :size="22"><component :is="a.icon" /></el-icon><div><b>{{ a.name }}</b><small>{{ a.role }}</small></div></div>
+            <div class="agent-stat mono"><span>{{ statsOf(a.key).count }}</span><em>检出</em></div>
+          </div>
+          <div class="agent-section"><h4>关注维度</h4><div class="chip-row"><span v-for="f in a.focus" :key="f" class="chip">{{ f }}</span></div></div>
+          <div class="agent-mini-kpis"><div><span>高风险</span><strong class="seal-num">{{ statsOf(a.key).high }}</strong></div><div><span>依据已核验</span><strong>{{ statsOf(a.key).supported }}</strong></div></div>
+        </el-card>
+      </div>
+    </details>
+
     </template><!-- end v-if="isLive" -->
     <el-dialog v-model="finalReviewOpen" title="人工终审" width="min(640px, calc(100vw - 24px))" :close-on-click-modal="false" :close-on-press-escape="!workflowLoading" :show-close="!workflowLoading">
       <el-form label-position="top" @submit.prevent="finalizeCurrentWorkflow">
@@ -545,9 +567,17 @@ watch(() => route.query.contractId, restore, { immediate: true })
 </template>
 
 <style scoped>
-.workflow-technical { margin:16px 0; padding:12px 16px; border:1px solid var(--line); color:var(--ivory-dim); overflow-wrap:anywhere; }
-.workflow-technical summary { cursor:pointer; font-size:14px; color:var(--brass); }
-.workflow-technical summary:focus-visible { outline:2px solid var(--brass); outline-offset:3px; }
+.agent-introduction { padding:16px; border:1px solid var(--line); border-radius:var(--r-md); }
+.agent-introduction summary { cursor:pointer; font-size:14px; color:var(--brass); }
+.agent-introduction summary:focus-visible { outline:2px solid var(--brass); outline-offset:3px; }
+.agent-introduction .agent-cards { margin-top:16px; }
+.workflow-next-actions { display:flex; align-items:flex-start; flex-wrap:wrap; gap:10px; margin:12px 0; }
+.workflow-next-actions > .status-note { flex-basis:100%; margin:0; }
+.workflow-next-actions :deep(.el-button + .el-button) { margin-left:0; }
+.stale-reasons { margin:8px 0 12px; padding-left:18px; line-height:1.7; }
+.workflow-review-item { padding:8px 0; border-top:1px solid var(--line); }
+.human-review-record { margin-top:16px; padding-top:12px; border-top:1px solid var(--line); }
+.human-review-record h3 { margin:0; font-size:14px; color:var(--ivory); }
 .risk-problem-title { color: var(--ivory); margin: 8px 0; font: 600 15px/1.6 var(--sans); overflow-wrap: anywhere; }
 .collab-page {
   display: flex;

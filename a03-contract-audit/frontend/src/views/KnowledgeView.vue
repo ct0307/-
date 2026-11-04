@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 法规知识库(RAG)：搜索 + 分类 chip + 4 统计卡 + 卡片网格 + 关键词高亮 + 详情 + 批量导入。
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { CircleCheck, CircleClose, Loading, Upload } from '@element-plus/icons-vue'
 import {
@@ -19,6 +19,7 @@ import type { ImportFileResult, LegalImportPreview, LegalImportResult } from '@/
 import type { KnowledgeCard, KnowledgeCat } from '@/mock/knowledge'
 import DemoBadge from '@/components/common/DemoBadge.vue'
 import { useAuthStore } from '@/stores/auth'
+import { knowledgeCardPresentation } from '@/utils/configuration-presentation'
 
 const auth = useAuthStore()
 const isAdmin = computed(() => auth.role === 'admin')
@@ -26,8 +27,11 @@ const isAdmin = computed(() => auth.role === 'admin')
 const cards = ref<KnowledgeCard[]>([])
 const stats = ref<{ cat: KnowledgeCat; count: number }[]>([])
 const loading = ref(false)
+const loadError = ref('')
 const keyword = ref('')
 const activeCat = ref<'全部' | KnowledgeCat>('全部')
+const displayCards = computed(() => cards.value.map(card => ({ ...card, ...knowledgeCardPresentation(card) })))
+let listRequestId = 0
 
 // 分页状态
 const currentPage = ref(1)
@@ -43,20 +47,23 @@ const catType: Record<string, 'primary' | 'success' | 'warning' | 'danger' | 'in
 }
 
 async function load() {
+  const requestId = ++listRequestId
   loading.value = true
+  loadError.value = ''
   try {
     const cat = activeCat.value === '全部' ? '' : catKeyMap[activeCat.value]
     const [cardsResult, statsResult] = await Promise.all([
       getKnowledgeCards(currentPage.value, pageSize.value, keyword.value.trim(), cat),
       getKnowledgeStats(),
     ])
+    if (requestId !== listRequestId) return
     cards.value = cardsResult.items
     total.value = cardsResult.total
     stats.value = statsResult
-  } catch {
-    ElMessage.error('知识库加载失败')
+  } catch (error) {
+    if (requestId === listRequestId) loadError.value = error instanceof Error ? error.message : '请检查网络后重试'
   } finally {
-    loading.value = false
+    if (requestId === listRequestId) loading.value = false
   }
 }
 onMounted(load)
@@ -93,7 +100,10 @@ const detailOpen = ref(false)
 const active = ref<KnowledgeCard | null>(null)
 const detailContent = ref('')     // 完整正文（懒加载）
 const detailLoading = ref(false)
+const detailError = ref('')
 const detailMeta = ref<Awaited<ReturnType<typeof getKnowledgeDetail>> | null>(null)
+const detailTitle = computed(() => active.value ? knowledgeCardPresentation(active.value).displayTitle : '')
+const canCopyClause = computed(() => Boolean(detailMeta.value && detailContent.value.trim() && !detailLoading.value && !detailError.value))
 const approvalSaving = ref(false)
 const embeddingSaving = ref(false)
 const embeddingError = ref('')
@@ -108,23 +118,30 @@ const trustLabels: Record<string, string> = {
 async function openDetail(c: KnowledgeCard) {
   const requestId = ++detailRequestId
   active.value = c
-  detailContent.value = c.desc   // 先显示截断摘要，避免白屏
+  detailContent.value = ''
   detailMeta.value = null
+  detailError.value = ''
   embeddingError.value = ''
   embeddingSaving.value = false
   detailLoading.value = false
   detailOpen.value = true
   // 懒加载完整内容
   const numId = parseInt(c.id.replace(/\D/g, ''))
-  if (!numId) return
+  if (!numId) {
+    detailError.value = '条目编号无效，请重新加载知识库后重试'
+    return
+  }
   detailLoading.value = true
   try {
     const detail = await getKnowledgeDetail(numId)
     if (requestId !== detailRequestId || !detailOpen.value) return
+    if (!detail.content?.trim()) throw new Error('正文内容为空，请重试或联系管理员')
     detailContent.value = detail.content
     detailMeta.value = detail
-  } catch {
-    // 失败时保留截断摘要，不弹错误
+  } catch (error) {
+    if (requestId === detailRequestId && detailOpen.value) {
+      detailError.value = error instanceof Error ? error.message : '请检查网络后重试'
+    }
   } finally {
     if (requestId === detailRequestId) detailLoading.value = false
   }
@@ -132,6 +149,12 @@ async function openDetail(c: KnowledgeCard) {
 
 watch(detailOpen, open => {
   if (!open) ++detailRequestId
+})
+
+onBeforeUnmount(() => {
+  if (_searchTimer) clearTimeout(_searchTimer)
+  ++listRequestId
+  ++detailRequestId
 })
 
 async function repairEmbedding() {
@@ -184,8 +207,8 @@ async function updateApproval(status: 'approved_internal' | 'rejected' | 'unveri
 }
 
 function copyClause() {
-  // 复制完整正文（懒加载后），未加载完则退化为标题+摘要
-  const text = [active.value?.title, detailContent.value || active.value?.desc].filter(Boolean).join('\n')
+  if (!canCopyClause.value || !active.value) return
+  const text = [active.value.title, detailContent.value].join('\n')
   navigator.clipboard.writeText(text)
     .then(() => ElMessage.success('已复制，可粘贴至合同修改建议'))
     .catch(() => ElMessage.error('复制失败，请手动选中文本'))
@@ -550,7 +573,8 @@ function onCatClick(cat: '全部' | KnowledgeCat) {
       <div class="search-cats">
         <el-input
           v-model="keyword"
-          placeholder="搜索法规、条款、案例..."
+          placeholder="搜索法规、条款、案例…"
+          aria-label="搜索法规、条款、案例"
           :prefix-icon="'Search'"
           style="width: 260px"
           clearable
@@ -560,6 +584,7 @@ function onCatClick(cat: '全部' | KnowledgeCat) {
             v-for="c in cats"
             :key="c"
             :class="{ active: activeCat === c }"
+            :aria-pressed="activeCat === c"
             @click="onCatClick(c)"
           >{{ c }}</button>
         </div>
@@ -571,19 +596,24 @@ function onCatClick(cat: '全部' | KnowledgeCat) {
       </div>
     </div>
 
-    <section class="stat-row">
+    <section v-if="!loadError" class="stat-row" aria-label="知识分类统计">
       <article v-for="s in stats" :key="s.cat" class="stat-card">
         <span>{{ s.cat }}</span>
         <strong class="mono">{{ s.count.toLocaleString() }}</strong>
       </article>
     </section>
 
-    <el-empty v-if="!cards.length" description="未找到匹配的知识条目" />
+    <section v-if="loadError" class="knowledge-error" role="alert">
+      <h2>知识库加载失败</h2>
+      <p>{{ loadError }}</p>
+      <el-button type="primary" @click="load">重新加载知识库</el-button>
+    </section>
+    <el-empty v-else-if="!loading && !cards.length" description="未找到匹配的知识条目" />
     <section v-else class="card-grid">
-      <article v-for="c in cards" :key="c.id" class="k-card" @click="openDetail(c)">
+      <article v-for="c in displayCards" :key="c.id" class="k-card">
         <div class="k-head">
           <el-tag :type="catType[c.cat]" size="small">{{ c.cat }}</el-tag>
-          <span class="k-date mono">{{ c.date }}</span>
+          <time class="k-date mono" :datetime="c.date || undefined">入库日期 {{ c.date || '未记录' }}</time>
           <!-- K2：仅 admin 可见删除按钮，阻止冒泡避免触发详情弹窗 -->
           <el-button
             v-if="isAdmin"
@@ -591,11 +621,13 @@ function onCatClick(cat: '全部' | KnowledgeCat) {
             type="danger"
             size="small"
             :icon="'Delete'"
+            :aria-label="`删除${c.displayTitle}`"
             style="margin-left: auto"
             @click.stop="delCard(c)"
           />
         </div>
-        <h3 v-html="highlight(c.title)" />
+        <h3 :aria-label="c.displayTitle"><button class="k-open" type="button" :aria-label="`查看${c.displayTitle}`" @click="openDetail(c)"><span v-html="highlight(c.displayTitle)" /></button></h3>
+        <p v-if="c.source" class="k-source" v-html="highlight(c.source)" />
         <p class="k-desc" v-html="highlight(c.desc)" />
         <div class="k-chips">
           <span v-for="t in c.chips" :key="t">{{ t }}</span>
@@ -604,7 +636,7 @@ function onCatClick(cat: '全部' | KnowledgeCat) {
     </section>
 
     <!-- 分页 -->
-    <div v-if="total > pageSize" class="pagination-row">
+    <div v-if="!loadError && total > pageSize" class="pagination-row">
       <el-pagination
         v-model:current-page="currentPage"
         :page-size="pageSize"
@@ -616,9 +648,11 @@ function onCatClick(cat: '全部' | KnowledgeCat) {
     </div>
 
     <!-- 详情 -->
-    <el-dialog v-model="detailOpen" :title="active?.title" width="min(620px, calc(100vw - 24px))">
+    <el-dialog v-model="detailOpen" :title="detailTitle" width="min(620px, calc(100vw - 24px))">
       <template v-if="active">
         <el-tag :type="catType[active.cat]" size="small" style="margin-bottom: 12px">{{ active.cat }}</el-tag>
+        <p v-if="knowledgeCardPresentation(active).source" class="k-source">{{ knowledgeCardPresentation(active).source }}</p>
+        <p class="k-date">入库日期 {{ active.date || '未记录' }}</p>
         <div v-if="detailMeta" class="trust-meta">
           <el-tag size="small" :type="detailMeta.trust_status === 'rejected' ? 'danger' : detailMeta.trust_status === 'approved_internal' || detailMeta.trust_status === 'authoritative' ? 'success' : 'warning'">
             {{ trustLabels[detailMeta.trust_status] || detailMeta.trust_status }}
@@ -640,7 +674,17 @@ function onCatClick(cat: '全部' | KnowledgeCat) {
           >恢复语义检索</el-button>
         </div>
         <p v-if="embeddingError" role="alert" class="recovery-error">{{ embeddingError }}</p>
-        <div v-loading="detailLoading" style="min-height: 60px">
+        <div v-if="detailError" class="detail-error" role="alert">
+          <strong>正文加载失败</strong>
+          <p>{{ detailError }}</p>
+          <el-button @click="openDetail(active)">重新加载正文</el-button>
+        </div>
+        <div v-if="!detailMeta" class="summary-preview">
+          <strong>摘要预览</strong>
+          <p>{{ active.desc }}</p>
+          <p v-if="detailLoading" role="status">正在加载完整正文…</p>
+        </div>
+        <div v-if="detailMeta" style="min-height: 60px">
           <p class="detail-desc">{{ detailContent }}</p>
         </div>
         <div class="k-chips">
@@ -649,12 +693,12 @@ function onCatClick(cat: '全部' | KnowledgeCat) {
       </template>
       <template #footer>
         <el-button @click="detailOpen = false">关闭</el-button>
-        <el-button type="primary" @click="copyClause">复制条文</el-button>
+        <el-button type="primary" :disabled="!canCopyClause" @click="copyClause">复制条文</el-button>
       </template>
     </el-dialog>
 
     <!-- 单条添加 -->
-    <el-dialog v-model="addOpen" title="添加知识" width="560px">
+    <el-dialog v-model="addOpen" title="添加知识" width="min(560px, calc(100vw - 24px))">
       <el-form label-width="72px">
         <el-form-item label="标题"><el-input v-model="form.title" /></el-form-item>
         <el-form-item label="分类">
@@ -864,6 +908,8 @@ function onCatClick(cat: '全部' | KnowledgeCat) {
   gap: 6px;
 }
 .chips button {
+  flex: none;
+  white-space: nowrap;
   padding: 5px 12px;
   border: 1px solid var(--line);
   border-radius: var(--r-pill);
@@ -881,6 +927,7 @@ function onCatClick(cat: '全部' | KnowledgeCat) {
   display: flex;
   align-items: center;
   gap: 12px;
+  flex-wrap: wrap;
 }
 .stat-row {
   display: grid;
@@ -910,11 +957,12 @@ function onCatClick(cat: '全部' | KnowledgeCat) {
   gap: 16px;
 }
 .k-card {
+  position: relative;
+  min-width: 0;
   background: var(--ink-2);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   padding: 16px;
-  cursor: pointer;
   transition: border-color 0.2s var(--ease), background-color 0.2s var(--ease);
 }
 .k-card:hover {
@@ -925,7 +973,23 @@ function onCatClick(cat: '全部' | KnowledgeCat) {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
+.k-head :deep(.el-button) { position: relative; z-index: 1; }
+.k-open { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.k-open::after { content: ''; position: absolute; inset: 0; border-radius: var(--r-sm); }
+.k-open:focus-visible { outline: none; }
+.k-open:focus-visible::after { outline: 2px solid var(--brass); outline-offset: 3px; }
+.k-source { margin: 0 0 8px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.knowledge-error,
+.detail-error { padding: 20px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--ink-2); }
+.knowledge-error h2 { margin-top: 0; font-size: 18px; }
+.detail-error { margin-bottom: 16px; border-color: var(--seal); }
+.detail-error p,
+.knowledge-error p { overflow-wrap: anywhere; }
+.summary-preview { padding: 14px; margin-bottom: 16px; background: var(--ink-3); color: var(--ivory-dim); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
+.summary-preview p { margin: 8px 0 0; }
 .k-date {
   font-size: 11px;
   color: var(--muted);
