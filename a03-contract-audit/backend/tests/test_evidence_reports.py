@@ -187,7 +187,8 @@ def test_excel_and_word_are_readable_and_sanitize_formula_and_xml_controls():
     workbook = load_workbook(BytesIO(export_report_xlsx(snapshot)), data_only=False)
     assert {"摘要", "合同清单", "风险台账", "证据索引", "整改跟踪", "风险矩阵", "口径说明"} <= set(workbook.sheetnames)
     filename_cell = workbook["合同清单"]["B2"].value
-    assert filename_cell.startswith("'")
+    assert filename_cell == '=HYPERLINK("bad")合同.docx'
+    assert workbook["合同清单"]["B2"].data_type == "s"
     document = Document(BytesIO(export_report_docx(snapshot)))
     text = "\n".join(paragraph.text for paragraph in document.paragraphs)
     assert "合同审查证据报告" in text
@@ -244,7 +245,10 @@ def test_long_excel_evidence_is_split_without_loss():
     db.add(Risk(contract_id=contract.id, level="high", category="原文", original_text=original, basis="依据", suggestion="建议"))
     db.commit()
     workbook = load_workbook(BytesIO(export_report_xlsx(build_report_snapshot(db))))
-    fragments = [row[5].value for row in workbook["风险台账"].iter_rows(min_row=2)]
+    ledger = workbook["风险台账"]
+    from openpyxl.utils.cell import range_boundaries
+    _, _, _, last_data_row = range_boundaries(ledger.auto_filter.ref)
+    fragments = [row[5].value for row in ledger.iter_rows(min_row=2, max_row=last_data_row, max_col=12)]
     import re
     recovered = "".join(re.sub(r"^\[分段 \d+/\d+\] ", "", part) for part in fragments)
     assert recovered == original

@@ -11,7 +11,7 @@ from app.models.models import Risk, Rectification
 from app.services.report.exporter import build_report_snapshot
 
 
-def sample():
+def sample(due='2026-10-10'):
     db, user = _database()
     contract = _contract(db, user, '=HYPERLINK("bad")合同.docx')
     job = _job(db, user, contract, 'review_required', 1)
@@ -24,7 +24,7 @@ def sample():
     db.add(risk)
     db.flush()
     db.add(Rectification(contract=contract.filename, risk=risk.category, risk_id=risk.id,
-                         level='high', owner='张某', due='2026-10-10', created='2026-10-02', status='处理中'))
+                         level='high', owner='张某', due=due, created='2026-10-02', status='处理中'))
     db.commit()
     return build_report_snapshot(db)
 
@@ -59,7 +59,10 @@ def test_word_keeps_original_and_unsigned_approval_fields():
     snapshot = sample()
     doc = Document(BytesIO(export_report_docx(snapshot)))
     text = '\n'.join(p.text for p in doc.paragraphs)
-    assert snapshot['risks'][0]['original_text'] in text
+    risk = snapshot['risks'][0]
+    original_label = re.compile(rf"^R{risk['id']} · C{risk['contract_id']} · 原文(?:（续\d+）)?：")
+    original = ''.join(original_label.sub('', p.text) for p in doc.paragraphs if original_label.match(p.text))
+    assert original == risk['original_text']
     assert '付款前缺验收条件' in text
     assert '不会自动回写系统' in text
     assert '待补充与专业复核' in text

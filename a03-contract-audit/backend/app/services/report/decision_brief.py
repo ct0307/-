@@ -1,5 +1,6 @@
 """供Excel和Word共用的阅读模型；只整理已有事实，不自动批准合同。"""
 import re
+import json
 from datetime import datetime, timezone, timedelta
 from app.services.audit.evidence_state import is_current_evidence_verified
 
@@ -30,22 +31,56 @@ def local_time(value):
         return value_text(value)
 
 
+def report_time(value, missing="未记录"):
+    if value is None or value == "":
+        return missing
+    result = local_time(value)
+    return result + "（北京时间）" if re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", result) else result
+
+
+def coverage_text(value):
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except (ValueError, TypeError):
+            return "覆盖信息待确认，原记录见追溯附件"
+    if not isinstance(value, dict) or not value:
+        return "覆盖信息待确认"
+    parts = [label + value_text(value[key], "未记录") + "项"
+             for key, label in [("planned", "计划"), ("completed", "完成")]
+             if key in value]
+    return "，".join(parts) or "覆盖信息待确认，原记录见追溯附件"
+
+
 def evidence_verified(risk):
     return is_current_evidence_verified(risk)
 
 
 def validation_text(risk):
     mode = {"deterministic": "有限规则核验", "manual_only": "人工核验", "semantic": "语义核验"}.get(risk.get("support_validation_mode"), "方式未记录")
-    return " / ".join([mode, value_text(risk.get("support_validator_version"), "版本未记录"),
-                       value_text(risk.get("support_validation_failed_stage"), "阶段未记录"),
-                       value_text(risk.get("support_validation_reason_code"), "原因码未记录")])
+    stage = {"original": "原文定位", "authority": "来源权威性", "applicability": "来源适用性",
+             "facts": "事实一致性", "semantic_relation": "依据支持关系", "rule": "规则条件"}.get(risk.get("support_validation_failed_stage"), "核验阶段未记录")
+    reasons = {
+        "NOT_VALIDATED": "尚未完成证据核验", "ORIGINAL_TEXT_UNRESOLVED": "原文尚未完成精确定位",
+        "ORIGINAL_CONTEXT_UNRESOLVED": "原文上下文尚未核对完整", "SOURCE_AUTHORITY_UNRESOLVED": "尚无可用的权威来源",
+        "SOURCE_NOT_APPLICABLE": "来源适用性未确认或已失效", "FACTS_NOT_ALIGNED": "来源与风险事实尚未充分对应",
+        "SEMANTIC_VERIFIER_UNAVAILABLE": "依据支持关系尚需人工核验", "SEMANTIC_VERIFIER_FAILED": "依据支持关系核验暂不可用",
+        "SEMANTIC_RELATION_UNRESOLVED": "依据支持关系尚未明确", "EVIDENCE_CONTRADICTS_CLAIM": "依据与风险结论存在矛盾",
+        "CONFLICTING_EVIDENCE": "支持与反驳依据并存，等待人工裁决", "EVIDENCE_SUPPORTS_CLAIM": "本条证据已完成支持关系核验",
+        "DETERMINISTIC_RULE_NOT_PROVEN": "尚未证明满足规则条件", "DETERMINISTIC_SOURCE_NOT_PROVEN": "规则所需来源尚未核实",
+        "DETERMINISTIC_VERIFIER_UNAVAILABLE": "规则核验暂不可用",
+    }
+    reason = reasons.get(risk.get("support_validation_reason_code"), "核验结论尚未记录，需人工复核")
+    if risk.get("support_validator_version") in {None, "", "unvalidated"}:
+        reason = "尚未完成证据核验；" + reason
+    return " / ".join([mode, stage, reason])
 
 
 def human_review_text(risk):
     review = (risk.get("decision_trace") or {}).get("human_review")
     if not isinstance(review, dict):
         return "暂无人工复核记录；人工确认独立于机器证据核验。"
-    return f"操作人ID {review.get('operator_id')} / {value_text(review.get('reviewed_at'))} / {REVIEW.get(review.get('status'), '待复核')} / {value_text(review.get('reason'), '已重置为待复核')}"
+    return f"操作人ID {review.get('operator_id')} / {report_time(review.get('reviewed_at'))} / {REVIEW.get(review.get('status'), '待复核')} / {value_text(review.get('reason'), '已重置为待复核')}"
 
 
 def contract_facts(contract):

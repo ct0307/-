@@ -1,4 +1,4 @@
-"""报表端点：导出 Excel 风险台账。"""
+"""报表端点：按同一授权快照导出完整证据或管理摘要。"""
 import io
 from urllib.parse import quote
 from typing import Annotated, Literal
@@ -77,14 +77,16 @@ def export_report(
     user: User = Depends(get_current_user),
     format: Literal["xlsx", "docx"] = "xlsx",
     report_id: str | None = None,
+    mode: Literal["full", "summary"] = "full",
 ) -> StreamingResponse:
     snapshot = _snapshot(db, user, contract_ids)
     if report_id is not None and snapshot["report_id"] != report_id:
         raise HTTPException(409, "数据已变化，请重新生成预览后导出")
-    data = export_report_docx(snapshot) if format == "docx" else export_report_xlsx(snapshot)
-    audit_log.record(db, user_id=user.id, action="export", target="evidence_report", detail=f"ids={snapshot['contract_ids']};report_id={snapshot['report_id']};format={format}")
+    data = export_report_docx(snapshot, mode=mode) if format == "docx" else export_report_xlsx(snapshot, mode=mode)
+    audit_log.record(db, user_id=user.id, action="export", target="evidence_report", detail=f"ids={snapshot['contract_ids']};report_id={snapshot['report_id']};format={format};mode={mode}")
     db.commit()
 
-    filename = quote(f"合同审查证据报告_{snapshot['report_id'][:12]}.{format}")
+    mode_label = "管理摘要" if mode == "summary" else "完整证据"
+    filename = quote(f"合同审查证据报告_{snapshot['report_id'][:12]}_{mode_label}.{format}")
     headers = {"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"}
     return StreamingResponse(io.BytesIO(data), media_type=_DOCX_MIME if format == "docx" else _XLSX_MIME, headers=headers)

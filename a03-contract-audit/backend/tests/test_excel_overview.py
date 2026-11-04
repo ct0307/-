@@ -25,9 +25,11 @@ def test_overview_explains_scope_and_preserves_snapshot(total, unreviewed, risks
     assert '2026-10-02 19:00' in text
     assert snapshot['report_id'] in text
     assert f'共{risks}条风险记录' in text
-    assert ws['E40'].hyperlink.target == "#'风险详情'!A1"
+    # 这些快照只有汇总数、没有实际风险记录，不应链接被隐藏的空表。
+    assert ws['E40'].hyperlink is None
+    assert [sheet.title for sheet in wb if sheet.sheet_state == 'visible'] == ['摘要']
     assert not ws._charts  # 无全零空图或“系列1”默认标签。
     assert wb.sheetnames == [
-        '摘要', '审批重点', '合同清单', '风险台账', '风险详情', '证据索引',
-        '整改跟踪', '整改验收记录', '风险矩阵', '付款节点', '口径说明',
+        '摘要', '管理分析', '审批重点', '合同清单', '风险台账', '风险详情', '证据索引',
+        '整改跟踪', '整改验收记录', '风险矩阵', '付款节点', '口径说明', '追溯原值',
     ]

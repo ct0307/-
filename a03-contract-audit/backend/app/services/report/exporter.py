@@ -3,7 +3,7 @@ import io
 import hashlib
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
@@ -270,7 +270,10 @@ def build_report_snapshot(
         "risks": risk_rows, "rectifications": rectifications,
         "matrix": {"categories": categories, "rows": matrix_rows}, "notes": notes,
     }
-    content["operations"] = operational_summary(content)
+    # 统计日与生成时间来自同一时点，避免宿主时区或跨午夜导致口径分裂。
+    generated_at = datetime.now(timezone.utc)
+    business_date = generated_at.astimezone(timezone(timedelta(hours=8))).date()
+    content["operations"] = operational_summary(content, today=business_date)
     operations = content["operations"]
     notes.extend([
         f"运营口径 {operations['metric_version']}，统计日 {operations['as_of_date']}：高风险合同 {operations['high_risk_contracts']} 份，待复核风险 {operations['pending_risk_count']} 条，逾期整改 {operations['overdue_count']} 项，截止日期待确认 {operations['unknown_due_count']} 项。",
@@ -281,7 +284,7 @@ def build_report_snapshot(
     content["state"] = "NO_AUTH_SCOPE" if department_scope == set() else "NO_DATA" if not contracts else "NO_COMPLETED_AUDIT" if not any(value in _TERMINAL_SUCCESS for value in statuses) else "READY"
     notes.extend(["风险按各合同当前代次的最新审查任务统计；代次已变化、失败或未完成任务不使用旧结果替代。", "证据已核验需原文精确定位且依据支持；无高风险不等于合规。", "上传日期用于导入趋势，不能解释为当日审查或整改效果。"])
     report_id = hashlib.sha256(json.dumps(content, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
-    return {"report_id": report_id, "generated_at": datetime.now(timezone.utc).isoformat(), **content}
+    return {"report_id": report_id, "generated_at": generated_at.isoformat(), **content}
 
 
 def _scope_contracts(query, department_scope: DepartmentScope):
