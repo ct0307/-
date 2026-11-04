@@ -25,6 +25,32 @@ const page = computed({ get: () => Math.max(1, Number(route.query.page) || 1), s
 const ownerFilter = computed({ get: () => String(route.query.owner || ''), set: value => { void setQuery({ owner: value || undefined, page: undefined }) } })
 const levelFilter = computed({ get: () => String(route.query.level || ''), set: value => { void setQuery({ level: value || undefined, page: undefined }) } })
 const dueFilter = computed({ get: () => String(route.query.due || ''), set: value => { void setQuery({ due: value || undefined, page: undefined }) } })
+// 报表下钻固定到快照合同；空值或非法值保持空范围，避免静默扩大。
+const contractScopeIds = computed<number[] | null>(() => {
+  const raw = route.query.contract_ids
+  if (raw === undefined) return null
+  const values = (Array.isArray(raw) ? raw : [raw]).flatMap(value => String(value ?? '').split(',')).map(value => value.trim())
+  if (values.some(value => !/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(Number(value)))) return []
+  return [...new Set(values.map(Number))]
+})
+const invalidContractScope = computed(() => contractScopeIds.value?.length === 0)
+const reportAsOf = computed<string | null>(() => {
+  const value = route.query.as_of
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000-')) return null
+  const date = new Date(`${value}T00:00:00Z`)
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : null
+})
+const invalidReportDate = computed(() => route.query.as_of !== undefined && reportAsOf.value === null)
+const scopedItems = computed(() => {
+  if (invalidReportDate.value) return []
+  const ids = contractScopeIds.value
+  return ids === null ? rectify.items : rectify.items.filter(item => item.contract_id != null && ids.includes(item.contract_id))
+})
+const contractScopeLabel = computed(() => {
+  const ids = contractScopeIds.value
+  if (ids === null) return '全部可见合同'
+  return `${ids.length} 份合同 · 编号 ${ids.slice(0, 5).join('、')}${ids.length > 5 ? ' 等' : ''}`
+})
 const pageSize = 10
 const changing = ref<Set<string>>(new Set())
 const drawerOpen = ref(false)
@@ -69,7 +95,7 @@ async function refresh(force = false) {
 onMounted(() => refresh())
 
 const dateOnly = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-const today = () => dateOnly(new Date())
+const today = () => reportAsOf.value ?? dateOnly(new Date())
 const addDays = (value: string, days: number) => {
   const date = new Date(`${value}T00:00:00`)
   date.setDate(date.getDate() + days)
@@ -83,15 +109,15 @@ const isDueSoon = (item: Rectification) => isOpen(item) && Boolean(item.due)
 const filtered = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
   let list: Rectification[]
-  if (filter.value === '全部') list = rectify.items
-  else if (filter.value === '待我处理') list = rectify.items.filter(item => needsMyAction(item, auth))
-  else if (filter.value === '待验收') list = rectify.items.filter(item => item.status === '待复核')
-  else if (filter.value === '未闭环') list = rectify.items.filter(isOpen)
-  else if (filter.value === '已逾期') list = rectify.items.filter(isOverdue)
-  else if (filter.value === '即将到期') list = rectify.items.filter(isDueSoon)
+  if (filter.value === '全部') list = scopedItems.value
+  else if (filter.value === '待我处理') list = scopedItems.value.filter(item => needsMyAction(item, auth))
+  else if (filter.value === '待验收') list = scopedItems.value.filter(item => item.status === '待复核')
+  else if (filter.value === '未闭环') list = scopedItems.value.filter(isOpen)
+  else if (filter.value === '已逾期') list = scopedItems.value.filter(isOverdue)
+  else if (filter.value === '即将到期') list = scopedItems.value.filter(isDueSoon)
   else if (filter.value === '高风险未闭环') {
-    list = rectify.items.filter((item) => isOpen(item) && item.level === 'high')
-  } else list = rectify.items.filter((item) => item.status === filter.value)
+    list = scopedItems.value.filter((item) => isOpen(item) && item.level === 'high')
+  } else list = scopedItems.value.filter((item) => item.status === filter.value)
   if (ownerFilter.value.trim()) list = list.filter(item => item.owner.toLowerCase().includes(ownerFilter.value.trim().toLowerCase()))
   if (levelFilter.value) list = list.filter(item => item.level === levelFilter.value)
   if (dueFilter.value === 'overdue') list = list.filter(isOverdue)
@@ -107,10 +133,11 @@ const filtered = computed(() => {
   })
 })
 const paged = computed(() => filtered.value.slice((page.value - 1) * pageSize, page.value * pageSize))
-const activeItem = computed(() => rectify.items.find((item) => item.id === activeId.value) ?? null)
-const overdueCount = computed(() => rectify.items.filter(isOverdue).length)
-const dueSoonCount = computed(() => rectify.items.filter(isDueSoon).length)
-const highOpenCount = computed(() => rectify.items.filter((item) => isOpen(item) && item.level === 'high').length)
+const activeItem = computed(() => scopedItems.value.find((item) => item.id === activeId.value) ?? null)
+const overdueCount = computed(() => scopedItems.value.filter(isOverdue).length)
+const dueSoonCount = computed(() => scopedItems.value.filter(isDueSoon).length)
+const reviewCount = computed(() => scopedItems.value.filter(item => item.status === '待复核').length)
+const highOpenCount = computed(() => scopedItems.value.filter((item) => isOpen(item) && item.level === 'high').length)
 
 const levelMeta = {
   high: { label: '高风险', type: 'danger' as const },
@@ -129,7 +156,7 @@ function selectFilter(value: ViewFilter) {
 
 function filterCount(value: ViewFilter) {
   if (value in rectify.countByStatus) {
-    return rectify.countByStatus[value as RectifyStatus]
+    return scopedItems.value.filter(item => item.status === value).length
   }
   return null
 }
@@ -172,10 +199,10 @@ async function closeDetail(done: () => void) {
   await setQuery({ task: undefined })
   done()
 }
-const missingTask = computed(() => !rectify.loading && !rectify.error && !!route.query.task && !rectify.items.some(item => item.id === route.query.task))
-watch([() => route.query.task, () => rectify.items, () => rectify.loading], () => {
+const missingTask = computed(() => !rectify.loading && !rectify.error && !!route.query.task && !scopedItems.value.some(item => item.id === route.query.task))
+watch([() => route.query.task, scopedItems, () => rectify.loading], () => {
   if (rectify.loading || rectify.error) return
-  const item = rectify.items.find(item => item.id === route.query.task)
+  const item = scopedItems.value.find(item => item.id === route.query.task)
   if (item) openDetail(item)
   else { drawerOpen.value = false; activeId.value = '' }
 }, { immediate: true })
@@ -344,6 +371,10 @@ function snapshotValue(value: unknown): string {
 
 <template>
   <div class="rectify-page">
+    <div v-if="contractScopeIds !== null || route.query.as_of !== undefined" class="contract-scope" role="status">
+      <div><strong>合同范围</strong><span v-if="invalidContractScope">合同范围参数无效，请返回报表重新进入或清除范围。</span><span v-else-if="invalidReportDate">报表统计日无效，请返回报表重新进入或清除范围。</span><span v-else :title="contractScopeIds?.join('、')">{{ contractScopeLabel }}；列表与上方指标均限于此范围。</span><span v-if="reportAsOf" class="scope-date">统计日 {{ reportAsOf }}</span></div>
+      <el-button @click="setQuery({ contract_ids: undefined, as_of: undefined, page: undefined })">清除合同范围</el-button>
+    </div>
     <div class="toolbar">
       <div class="filters" role="group" aria-label="整改状态筛选">
         <button v-for="item in filters" :key="item" :aria-pressed="filter === item" :class="{ active: filter === item }" @click="selectFilter(item)">
@@ -376,14 +407,14 @@ function snapshotValue(value: unknown): string {
       <section class="attention-strip" aria-label="需要关注的整改任务">
         <button class="metric danger" :class="{ selected: filter === '已逾期' }" @click="selectFilter('已逾期')"><span>已逾期</span><strong>{{ overdueCount }}</strong><small>需优先催办</small></button>
         <button class="metric amber" :class="{ selected: filter === '即将到期' }" @click="selectFilter('即将到期')"><span>3 天内到期</span><strong>{{ dueSoonCount }}</strong><small>提前跟进</small></button>
-        <button class="metric blue" @click="selectFilter('待复核')"><span>待复核</span><strong>{{ rectify.countByStatus.待复核 }}</strong><small>等待验收</small></button>
+        <button class="metric blue" @click="selectFilter('待复核')"><span>待复核</span><strong>{{ reviewCount }}</strong><small>等待验收</small></button>
         <button class="metric seal" :class="{ selected: filter === '高风险未闭环' }" @click="selectFilter('高风险未闭环')"><span>高风险未闭环</span><strong>{{ highOpenCount }}</strong><small>管理重点</small></button>
       </section>
 
       <section v-loading="rectify.loading" class="worklist">
-        <header class="list-head"><div><h2>整改任务</h2><p>默认优先显示逾期与高风险任务</p></div><span class="count">共 {{ filtered.length }} 项</span></header>
+        <header class="list-head"><div><h2>整改任务</h2><p>{{ filter }} · 优先显示逾期与高风险任务</p></div><span class="count">共 {{ filtered.length }} 项</span></header>
         <div v-if="!rectify.loading && !filtered.length" class="empty-wrap">
-          <el-empty :description="keyword ? '未找到匹配的整改任务' : '当前范围暂无整改任务'" />
+          <el-empty :description="keyword ? '未找到匹配的整改任务' : filter === '已逾期' ? '当前范围暂无逾期整改任务' : '当前范围暂无整改任务'" />
         </div>
         <button v-for="item in paged" :key="item.id" class="task-row" :class="`level-${item.level}`" @click="openDetail(item)">
           <div class="task-identity">
@@ -486,6 +517,11 @@ function snapshotValue(value: unknown): string {
 </template>
 
 <style scoped>
+.contract-scope { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding:12px 16px; margin-bottom:16px; border:1px solid var(--brass); border-radius:var(--r-sm); background:var(--ink-2); font-size:13px; color:var(--ivory-dim); }
+.contract-scope > div { min-width:0; overflow-wrap:anywhere; }
+.contract-scope strong { margin-right:12px; color:var(--brass); }
+.contract-scope .scope-date { display:block; margin-top:4px; }
+.contract-scope .el-button { min-height:40px; }
 .more-conditions { border:1px solid var(--line); background:var(--ink-2); border-radius:var(--r-sm); padding:12px 16px; margin:12px 0 20px; color:var(--ivory-dim); }
 .more-conditions summary { cursor:pointer; font-size:14px; }
 .more-conditions summary:focus-visible { outline:2px solid var(--brass); outline-offset:4px; }

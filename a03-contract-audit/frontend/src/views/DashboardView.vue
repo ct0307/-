@@ -73,9 +73,14 @@ const kpis = computed(() => [
   { label: '风险复核完成率', value: passRate.value, unit: '%', hint: '已确认、已忽略和需修改的风险数 ÷ 总风险数，不代表合同合规率', up: true },
 ])
 
-// —— 待办：取真实"待处理"整改项，最多展示 5 条 ——
+// —— 待办：当前范围内未闭环项，最多展示 5 条 ——
+const todoScope = ref<'mine' | 'all'>('all')
+const todoItems = computed(() => rectify.items.filter(item =>
+  isRectificationOpen(item) && (todoScope.value === 'all' || needsMyAction(item, auth)),
+))
+const todoLabel = computed(() => todoScope.value === 'mine' ? '我的待办' : '全部可见整改')
 const pendingTodos = computed(() =>
-  [...rectify.items.filter(isRectificationOpen)].sort((a, b) => Number(needsMyAction(b, auth)) - Number(needsMyAction(a, auth)) || Number(isRectificationOverdue(b)) - Number(isRectificationOverdue(a)) || (a.due || '9999').localeCompare(b.due || '9999')).slice(0, 5),
+  [...todoItems.value].sort((a, b) => Number(needsMyAction(b, auth)) - Number(needsMyAction(a, auth)) || Number(isRectificationOverdue(b)) - Number(isRectificationOverdue(a)) || (a.due || '9999').localeCompare(b.due || '9999')).slice(0, 5),
 )
 
 const levelColor: Record<string, string> = {
@@ -117,7 +122,7 @@ const activity = computed(() =>
     <div class="dash-note"><DemoBadge module="dashboard" /></div>
     <header class="workbench-heading"><div><h2>今天，从待办开始</h2><p>继续核对合同，跟进整改与验收。</p></div><div class="workbench-actions"><el-button @click="router.push({ path: '/audit', query: { view: 'results' } })">继续复核</el-button><el-button type="primary" @click="router.push({ path: '/audit', query: { view: 'inbox' } })">新建审查</el-button></div></header>
     <section class="priority-row" aria-label="当前待办概况">
-      <button @click="router.push('/rectify?filter=待我处理')"><span>待我处理</span><strong>{{ rectify.error ? '—' : myCount }}</strong><small>按当前角色与权限</small></button>
+      <button @click="router.push('/rectify?filter=待我处理')"><span>我的待办</span><strong>{{ rectify.error ? '—' : myCount }}</strong><small>按当前角色与权限</small></button>
       <button @click="router.push('/rectify?filter=待验收')"><span>待验收</span><strong>{{ rectify.error ? '—' : rectify.countByStatus.待复核 }}</strong><small>等待独立复核</small></button>
       <button @click="router.push('/rectify?filter=已逾期')"><span>已逾期</span><strong class="overdue-value">{{ rectify.error ? '—' : overdueCount }}</strong><small>优先跟进</small></button>
       <button @click="router.push('/rectify?filter=即将到期')"><span>3 天内到期</span><strong>{{ rectify.error ? '—' : dueCount }}</strong><small>提前安排整改</small></button>
@@ -140,12 +145,17 @@ const activity = computed(() =>
       <el-card shadow="never" class="todo-panel">
         <template #header>
           <div class="panel-head">
-            <span>整改待办</span>
-            <span v-if="!rectify.error && rectify.openCount" class="count-badge">
-              {{ rectify.openCount }} 项<template v-if="rectify.openCount > 5"> · 仅显示前 5</template>
+            <span>{{ todoLabel }}</span>
+            <span v-if="!rectify.error && !rectify.loading" class="count-badge">
+              {{ todoItems.length }} 项<template v-if="todoItems.length > 5"> · 仅显示前 5</template>
             </span>
           </div>
         </template>
+        <div class="todo-scope" role="group" aria-label="工作台整改范围">
+          <button :aria-pressed="todoScope === 'mine'" @click="todoScope = 'mine'">我的</button>
+          <button :aria-pressed="todoScope === 'all'" @click="todoScope = 'all'">全部可见</button>
+        </div>
+        <p class="todo-scope-hint">{{ todoScope === 'mine' ? '按当前角色与权限，需要我执行、补齐计划或复核的任务。' : '当前账号可见的未闭环任务，优先展示与我有关的事项。' }}</p>
 
         <!-- 空状态 -->
         <div v-if="rectify.loading" class="todo-loading">
@@ -154,7 +164,7 @@ const activity = computed(() =>
         <el-alert v-else-if="rectify.error" title="整改待办加载失败" :description="rectify.error" type="error" :closable="false"><el-button @click="rectify.load(true)">重新加载待办</el-button></el-alert>
         <div v-else-if="pendingTodos.length === 0" class="todo-empty">
           <el-icon :size="28"><CircleCheck /></el-icon>
-          <span>暂无待处理整改项</span>
+          <span>{{ todoScope === 'mine' ? '暂无需要我处理的整改项' : '暂无待处理整改项' }}</span>
         </div>
         <div v-else>
           <button
@@ -216,7 +226,7 @@ const activity = computed(() =>
 .priority-row button { background:none; border:0; border-right:1px solid var(--line); text-align:left; padding:18px 22px; cursor:pointer; font-family:var(--sans); color:var(--ivory); }
 .priority-row button:last-child { border-right:0; }
 .priority-row span,.priority-row small { display:block; font-size:14px; }
-.priority-row small,.metric-hint { color:var(--muted); font-size:12px; line-height:1.7; }
+.priority-row small,.metric-hint { color:var(--muted); font-size:13px; line-height:1.7; }
 .priority-row strong { display:block; font:600 32px/1.6 var(--font-data); }
 .priority-row .overdue-value { color:var(--seal); }
 .priority-row button:hover { background:var(--ink-3); }
@@ -298,8 +308,13 @@ const activity = computed(() =>
   justify-content: space-between;
   align-items: center;
 }
+.todo-scope { display:flex; gap:6px; }
+.todo-scope button { min-height:40px; padding:6px 14px; border:1px solid var(--line); border-radius:var(--r-sm); background:transparent; color:var(--ivory-dim); font:inherit; font-size:13px; cursor:pointer; }
+.todo-scope button[aria-pressed=true] { border-color:var(--brass); color:var(--brass); background:var(--brass-soft); }
+.todo-scope button:focus-visible { outline:2px solid var(--brass); outline-offset:2px; }
+.todo-scope-hint { font-size:13px; line-height:1.7; color:var(--muted); margin:8px 0 12px; }
 .count-badge {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--seal);
   background: var(--seal-soft);
   padding: 2px 10px;
@@ -356,11 +371,11 @@ const activity = computed(() =>
   text-overflow: ellipsis;
 }
 .todo-risk {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 .todo-due {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ivory-dim);
   white-space: nowrap;
 }
@@ -409,11 +424,11 @@ const activity = computed(() =>
 }
 .activity-list small {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 .history-link {
   margin-top: 10px;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 @media (max-width: 1180px) {

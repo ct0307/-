@@ -99,7 +99,7 @@ export interface ReportSnapshot {
   summary: { total: number; completed: number; review_required: number; failed: number; unreviewed: number; running: number; risks: number; high: number; medium: number; low: number; supported: number }
   risks: ReportRisk[]
   matrix: { categories: string[]; rows: { contract_id: number; filename: string; counts: number[] }[] }
-  rectifications: { id: number; risk_id: number; contract: string; risk: string; owner: string; status: string; due: string }[]
+  rectifications: { id: number | string; risk_id: number; contract: string; contract_id?: number; risk: string; owner: string; status: string; due: string; source_scope?: 'current' | 'historical'; audit_job_id?: number; audit_generation?: number | null }[]
   notes: string[]
 }
 
@@ -107,8 +107,11 @@ export function previewReport(contractIds: number[] | null): Promise<ReportSnaps
   return client.post('/reports/preview', { contract_ids: contractIds })
 }
 
-export async function exportEvidenceReport(snapshot: ReportSnapshot, format: 'xlsx' | 'docx', all = false): Promise<void> {
+export type ReportExportMode = 'full' | 'summary'
+
+export async function exportEvidenceReport(snapshot: ReportSnapshot, format: 'xlsx' | 'docx', all = false, mode: ReportExportMode = 'full'): Promise<void> {
   const params = new URLSearchParams({ format, report_id: snapshot.report_id })
+  if (mode === 'summary') params.set('mode', 'summary')
   if (!all) snapshot.contract_ids.forEach(id => params.append('contract_ids', String(id)))
   let data: ArrayBuffer
   try {
@@ -122,7 +125,7 @@ export async function exportEvidenceReport(snapshot: ReportSnapshot, format: 'xl
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
-  link.download = `合同审查证据报告_${snapshot.contract_ids.length}份_${snapshot.report_id.slice(0, 12)}.${format}`
+  link.download = `合同审查${mode === 'summary' ? '管理摘要' : '完整证据'}报告_${snapshot.contract_ids.length}份_${snapshot.report_id.slice(0, 12)}.${format}`
   document.body.appendChild(link)
   link.click()
   link.remove()

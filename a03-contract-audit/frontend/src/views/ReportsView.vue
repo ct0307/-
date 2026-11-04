@@ -2,7 +2,7 @@
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { getContractsMetadata, previewReport, exportEvidenceReport, type ContractMeta, type ReportSnapshot, type ReportRisk } from '@/api/reports'
+import { getContractsMetadata, previewReport, exportEvidenceReport, type ContractMeta, type ReportSnapshot, type ReportRisk, type ReportExportMode } from '@/api/reports'
 import { useAuditSessionStore } from '@/stores/audit-session'
 import TrendLine from '@/components/charts/TrendLine.vue'
 import RiskDonut from '@/components/charts/RiskDonut.vue'
@@ -12,6 +12,7 @@ import { applicabilityMeta, decisionMeta, ruleStatusMeta } from '@/utils/audit-t
 import { riskEvidenceMeta, validationModeLabel } from '@/utils/risk-evidence'
 import RiskEvidenceStatus from '@/components/audit/RiskEvidenceStatus.vue'
 import { riskTitle } from '@/utils/risk-presentation'
+import { formatReportDate, formatReportDateTime, reportBusinessDate } from '@/utils/report-date'
 
 const router = useRouter()
 const session = useAuditSessionStore()
@@ -21,6 +22,7 @@ const loadError = ref('')
 const previewError = ref('')
 const previewing = ref(false)
 const exporting = ref(false)
+const exportMode = ref<ReportExportMode>('full')
 const snapshot = ref<ReportSnapshot | null>(null)
 const search = ref('')
 const type = ref('')
@@ -47,6 +49,11 @@ function drilldown(ids: number[]) {
   pickerOpen.value = true
   if (ids.length > 200) ElMessage.info('已选择前 200 份，请通过部门和时间继续缩小范围')
 }
+function openOverdueRectifications() {
+  if (previewing.value || !snapshot.value) return
+  // 始终沿用实际快照，兼容勾选、筛选和全量；空范围也显式传递。
+  void router.push({ path: '/rectify', query: { filter: '已逾期', contract_ids: snapshot.value.contract_ids.join(','), as_of: snapshot.value.operations?.as_of_date } })
+}
 const types = computed(() => [...new Set(contracts.value.map(c => c.contract_type).filter(Boolean))])
 const departments = computed(() => [...new Set(contracts.value.map(c => c.department).filter(Boolean))])
 const filtered = computed(() => contracts.value.filter(c =>
@@ -55,8 +62,8 @@ const filtered = computed(() => contracts.value.filter(c =>
   (!type.value || c.contract_type === type.value) &&
   (!department.value || c.department === department.value) &&
   (!status.value || (c.job_status || 'unreviewed') === status.value) &&
-  (!startDate.value || !!c.created_at && c.created_at.slice(0, 10) >= startDate.value) &&
-  (!endDate.value || !!c.created_at && c.created_at.slice(0, 10) <= endDate.value),
+  (!startDate.value || !!reportBusinessDate(c.created_at) && reportBusinessDate(c.created_at)! >= startDate.value) &&
+  (!endDate.value || !!reportBusinessDate(c.created_at) && reportBusinessDate(c.created_at)! <= endDate.value),
 ))
 const visibleRows = computed(() => filtered.value.slice((page.value - 1) * pageSize, page.value * pageSize))
 const scopeIds = computed(() => range.value === 'all' ? null : range.value === 'filtered' ? filtered.value.map(c => c.id).sort((a, b) => a - b) : selected.value.length ? [...selected.value].sort((a, b) => a - b) : null)
@@ -149,9 +156,12 @@ async function generate() {
 async function download(format: 'xlsx' | 'docx') {
   if (!canExport.value || !snapshot.value) return
   const version = requestVersion
+  const currentSnapshot = snapshot.value
+  const mode = exportMode.value
+  const all = scopeIds.value === null
   exporting.value = true
   try {
-    await exportEvidenceReport(snapshot.value, format, scopeIds.value === null)
+    await exportEvidenceReport(currentSnapshot, format, all, mode)
     ElMessage.success('报告已导出')
   } catch (error) {
     if (version === requestVersion) {
@@ -168,6 +178,8 @@ async function openCollaboration(contract: ContractMeta) {
   } catch (error) { ElMessage.error(error instanceof Error ? error.message : '无法读取审查结果') }
 }
 const donut = computed(() => ['high', 'medium', 'low'].map(level => ({ name: levelNames[level]!, value: snapshot.value?.risks.filter(r => r.level === level).length ?? 0 })))
+const zeroRiskMessage = computed(() => snapshot.value && snapshot.value.summary.completed + snapshot.value.summary.review_required > 0
+  ? '当前审查未发现风险条款' : '当前范围尚未完成审查，暂无风险分布')
 const deptData = computed(() => {
   const counts = new Map<string, number>()
   snapshot.value?.contracts.forEach(c => counts.set(c.department || '未分类', (counts.get(c.department || '未分类') || 0) + c.risk_total))
@@ -179,15 +191,37 @@ const tops = computed(() => {
   return [...counts].map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value).slice(0, 5)
 })
 const trend = computed(() => {
-  const rows = snapshot.value?.contracts || []
-  const labels = [...new Set(rows.flatMap(c => c.created_at ? [c.created_at.slice(0, 10)] : []))].sort()
+  const rows = (snapshot.value?.contracts || []).flatMap(contract => {
+    const day = reportBusinessDate(contract.created_at)
+    return day ? [{ contract, day }] : []
+  })
+  const labels = [...new Set(rows.map(row => row.day))].sort()
   return {
     labels,
-    total: labels.map(day => rows.filter(c => c.created_at && c.created_at.slice(0, 10) <= day).length),
-    pass: labels.map(day => rows.filter(c => c.created_at && c.created_at.slice(0, 10) <= day && c.job_status === 'done').length),
-    risk: labels.map(day => rows.filter(c => c.created_at && c.created_at.slice(0, 10) <= day && c.risk_high > 0).length),
+    total: labels.map(day => rows.filter(row => row.day <= day).length),
+    pass: labels.map(day => rows.filter(row => row.day <= day && row.contract.job_status === 'done').length),
+    risk: labels.map(day => rows.filter(row => row.day <= day && row.contract.risk_high > 0).length),
   }
 })
+const trendDateNote = computed(() => {
+  const missing = snapshot.value?.contracts.filter(contract => !reportBusinessDate(contract.created_at)).length ?? 0
+  return missing ? `${missing} 份合同导入日期缺失或无效，未计入日期分布。` : ''
+})
+function rectificationId(id: number | string) {
+  return /^\d+$/.test(String(id)) ? `RC${String(id).padStart(3, '0')}` : String(id)
+}
+function rectificationContract(task: ReportSnapshot['rectifications'][number]) {
+  const contractId = task.contract_id ?? snapshot.value?.risks.find(risk => risk.id === task.risk_id)?.contract_id
+  return `${contractId == null ? '合同编号未记录' : `C${contractId}`} · ${task.contract || '合同名称未记录'}`
+}
+function rectificationSource(task: ReportSnapshot['rectifications'][number]) {
+  const source = task.source_scope === 'current' ? '当前审查' : task.source_scope === 'historical' ? '历史审查（不计入当前风险）' : '来源范围未记录'
+  return `${source}${task.audit_job_id != null ? ` · 任务 J${task.audit_job_id}` : ''}${task.audit_generation != null ? ` · 第${task.audit_generation}轮` : ''}`
+}
+function openRectification(task: ReportSnapshot['rectifications'][number]) {
+  if (previewing.value) return
+  void router.push({ path: '/rectify', query: { task: rectificationId(task.id) } })
+}
 const drawerOpen = ref(false)
 const evidenceRows = ref<ReportRisk[]>([])
 function showEvidence(contractId?: number, category?: string) {
@@ -212,7 +246,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="reports">
     <header class="report-heading">
-      <div><p class="eyebrow">实时联动 · 证据分析</p><h2>可视化看板</h2><p class="muted">默认展示全部合同；勾选即联动，清空勾选恢复全量。图表、证据与导出使用同一范围。</p></div>
+      <div><p class="eyebrow">实时联动 · 证据分析</p><h2>可视化看板</h2><p class="muted">核对当前风险、证据与整改。图表、证据和导出使用同一合同范围。</p></div>
       <el-button @click="load" :loading="loading">刷新合同列表</el-button>
     </header>
     <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" show-icon />
@@ -234,17 +268,17 @@ onBeforeUnmount(() => {
         <label>合同类型<select v-model="type" aria-label="合同类型"><option value="">全部类型</option><option v-for="value in types" :key="value">{{ value }}</option></select></label>
         <label>负责部门<select v-model="department" aria-label="负责部门"><option value="">全部部门</option><option v-for="value in departments" :key="value">{{ value }}</option></select></label>
         <label>审查状态<select v-model="status" aria-label="审查状态"><option value="">全部状态</option><option v-for="(label, key) in statuses" :key="key" :value="key">{{ label }}</option></select></label>
-        <label>导入起日<input v-model="startDate" type="date" aria-label="导入起日"></label>
-        <label>导入止日<input v-model="endDate" type="date" aria-label="导入止日"></label>
+        <label>导入起日（北京时间）<input v-model="startDate" type="date" aria-label="导入起日"></label>
+        <label>导入止日（北京时间）<input v-model="endDate" type="date" aria-label="导入止日"></label>
       </div>
       <div class="selection-actions"><el-button link @click="selectFiltered" :disabled="!filtered.length">勾选筛选结果</el-button><el-button link @click="clearSelection" :disabled="!selected.length">清空勾选</el-button><span class="muted">筛选命中 {{ filtered.length }} / {{ contracts.length }} 份</span></div>
       <el-empty v-if="contracts.length && !filtered.length && !loading" description="没有符合条件的合同，请调整筛选条件" />
       <el-table v-else-if="contracts.length" :data="visibleRows" row-key="id" class="contract-picker" max-height="260">
-        <el-table-column label="勾选" width="58" fixed><template #default="{ row }"><input type="checkbox" :data-contract-id="row.id" :aria-label="'选择 ' + row.filename" :checked="selected.includes(row.id)" :disabled="!selected.includes(row.id) && selected.length >= 200" @change="toggle(row.id, ($event.target as HTMLInputElement).checked)"></template></el-table-column>
+        <el-table-column label="勾选" width="58" fixed><template #default="{ row }"><label class="contract-check"><input type="checkbox" :data-contract-id="row.id" :aria-label="'选择 ' + row.filename" :checked="selected.includes(row.id)" :disabled="!selected.includes(row.id) && selected.length >= 200" @change="toggle(row.id, ($event.target as HTMLInputElement).checked)"></label></template></el-table-column>
         <el-table-column prop="id" label="编号" width="70" />
         <el-table-column prop="filename" label="合同名称" min-width="210" show-overflow-tooltip />
         <el-table-column prop="department" label="部门" width="105" />
-        <el-table-column label="导入日期" width="108"><template #default="{ row }">{{ row.created_at?.slice(0, 10) || '暂无记录' }}</template></el-table-column>
+        <el-table-column label="导入日期（北京时间）" width="145"><template #default="{ row }">{{ formatReportDate(row.created_at) }}</template></el-table-column>
         <el-table-column prop="party_a" label="甲方" min-width="150" show-overflow-tooltip />
         <el-table-column label="审查质量" width="118"><template #default="{ row }"><el-tag :type="row.job_status === 'failed' ? 'danger' : row.job_status === 'review_required' ? 'warning' : 'info'">{{ statuses[row.job_status || 'unreviewed'] || '处理中' }}</el-tag></template></el-table-column>
         <el-table-column label="风险条数" width="92"><template #default="{ row }"><span :class="{ 'risk-high': row.risk_high > 0 }">{{ row.risk_total }} · 高 {{ row.risk_high }}</span></template></el-table-column>
@@ -254,27 +288,35 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <div class="export-bar"><span class="muted" role="status">{{ previewing ? '正在更新看板，完成后即可导出；图表暂为上次结果。' : snapshot ? '看板已同步，可直接导出当前范围的证据报告。' : '当前暂无可导出的看板数据。' }}</span><div><el-button :disabled="!canExport" :loading="exporting" @click="download('xlsx')">导出 Excel</el-button><el-button :disabled="!canExport" @click="download('docx')">导出 Word</el-button></div></div>
+    <div class="export-bar"><span class="muted" role="status">{{ previewing ? '正在同步范围，完成后可导出。' : snapshot ? '当前范围已同步，可导出证据报告。' : '当前暂无可导出的看板数据。' }}</span><div class="export-actions"><label class="export-mode">导出内容<select v-model="exportMode" aria-label="导出内容" :disabled="exporting"><option value="full">完整证据</option><option value="summary">管理摘要</option></select></label><el-button :disabled="!canExport" :loading="exporting" @click="download('xlsx')">导出 Excel</el-button><el-button :disabled="!canExport" @click="download('docx')">导出 Word</el-button></div><p v-if="exportMode === 'summary'" class="scope-hint export-hint">管理摘要仅包含管理分析与口径；核验原文、法源和整改记录请使用完整证据。合同范围保持不变。</p></div>
     <el-alert v-if="previewError" :title="previewError" type="error" :closable="false" show-icon />
     <div class="report-body" v-loading="previewing" :aria-busy="previewing" element-loading-text="正在同步当前合同范围…">
       <template v-if="snapshot">
-        <div class="snapshot-heading"><h3>{{ snapshot.summary.total === 1 ? '单合同诊断' : '合同组合分析' }}</h3><span class="muted">生成于 {{ new Date(snapshot.generated_at).toLocaleString('zh-CN') }} · 编号 {{ snapshot.report_id.slice(0, 12) }}</span></div>
+        <div class="snapshot-heading"><h3>{{ snapshot.summary.total === 1 ? '单合同诊断' : '合同组合分析' }}</h3><span class="muted">生成于 {{ formatReportDateTime(snapshot.generated_at) }}</span></div>
         <section class="kpi-row">
           <article><span>所选合同</span><strong data-testid="preview-total">{{ snapshot.summary.total }}</strong><small>完成 {{ snapshot.summary.completed }} · 未审查 {{ snapshot.summary.unreviewed }}</small></article>
           <article><span>高风险条款</span><strong class="risk-high">{{ snapshot.summary.high }}</strong><small>全部风险 {{ snapshot.summary.risks }} 条</small></article>
           <article><span>待人工复核合同</span><strong>{{ snapshot.summary.review_required }}</strong><small>失败 {{ snapshot.summary.failed }} · 进行中 {{ snapshot.summary.running }}</small></article>
           <article><span>原文与依据已核验</span><strong>{{ snapshot.summary.supported }}<em> / {{ snapshot.summary.risks }}</em></strong><small>原文定位与依据支持同时满足</small></article>
         </section>
-        <section v-if="snapshot.operations" class="evidence-panel">
-          <h3>当前风险与整改</h3>
-          <p class="muted">统计日 {{ snapshot.operations.as_of_date }} · {{ snapshot.operations.metric_version }} · 历史数据不足，暂不显示环比。</p>
+        <section v-if="snapshot.operations" class="operations-strip" aria-label="当前风险与整改">
           <div class="selection-actions">
             <el-button @click="drilldown(snapshot.contracts.filter(c => c.risk_high > 0).map(c => c.id))">高风险合同 {{ snapshot.operations.high_risk_contracts }} 份</el-button>
-            <el-button @click="router.push('/rectify')">逾期整改 {{ snapshot.operations.overdue_count }} 项</el-button>
-            <span>待复核风险 {{ snapshot.operations.pending_risk_count }} 条 · 日期待确认 {{ snapshot.operations.unknown_due_count }} 项</span>
+            <el-button @click="openOverdueRectifications">逾期整改 {{ snapshot.operations.overdue_count }} 项</el-button>
+            <span>待复核风险 {{ snapshot.operations.pending_risk_count }} 条<template v-if="snapshot.operations.unknown_due_count"> · 整改日期待确认 {{ snapshot.operations.unknown_due_count }} 项</template></span>
           </div>
+        </section>
+        <p class="quality-note">统计采用各合同最新审查任务；无高风险或零风险不等于合规确认，失败任务不以旧结果替代。<span v-if="snapshot.summary.supported < snapshot.summary.risks">{{ snapshot.summary.risks - snapshot.summary.supported }} 条风险尚未同时通过原文与依据核验，需人工确认。</span></p>
+        <section class="chart-grid">
+          <el-card shadow="never"><template #header>导入日期分布（累计）</template><TrendLine :data="trend" :labels="['导入合同', '当前已完成', '含高风险合同']" :note="trendDateNote" /><p class="muted">按北京时间导入日期分组展示当前状态，不表示历史审查效果。</p></el-card>
+          <el-card shadow="never"><template #header>风险等级分布</template><RiskDonut :data="donut" :empty-message="zeroRiskMessage" /></el-card>
+          <el-card shadow="never"><template #header>部门风险分布</template><DeptBar :data="deptData" /></el-card>
+          <el-card shadow="never"><template #header>高风险类别 TOP5</template><TopRiskBar :data="tops" /></el-card>
+        </section>
+
+        <section v-if="snapshot.operations" class="evidence-panel department-summary">
+          <h3>部门合同概况</h3>
           <p class="muted">{{ snapshot.operations.amount_note }}</p>
-          <p class="muted">{{ snapshot.operations.risk_count_basis }}</p>
           <el-table :data="snapshot.operations.departments">
             <el-table-column prop="department" label="部门" min-width="100" />
             <el-table-column prop="contract_count" label="合同数" width="90" />
@@ -282,13 +324,6 @@ onBeforeUnmount(() => {
             <el-table-column label="下钻" width="100"><template #default="{ row }"><el-button link @click="drilldown(row.contract_ids)">查看合同</el-button></template></el-table-column>
           </el-table>
         </section>
-        <section class="chart-grid">
-          <el-card shadow="never"><template #header>导入日期分布（累计）</template><TrendLine :data="trend" :labels="['导入合同', '当前已完成', '含高风险合同']" /><p class="muted">按导入日期分组展示当前状态，不表示历史审查效果。</p></el-card>
-          <el-card shadow="never"><template #header>风险等级分布</template><RiskDonut :data="donut" /></el-card>
-          <el-card shadow="never"><template #header>部门风险分布</template><DeptBar :data="deptData" /></el-card>
-          <el-card shadow="never"><template #header>高风险类别 TOP5</template><TopRiskBar :data="tops" /></el-card>
-        </section>
-        <p class="quality-note">统计采用各合同最新审查任务；无高风险或零风险不等于合规确认，失败任务不以旧结果替代。</p>
 
         <section class="evidence-panel">
           <div class="section-heading"><div><h3>合同 × 风险类别</h3><p class="muted">点击有风险的单元格，查看对应证据链。</p></div><el-button @click="showEvidence()">查看证据</el-button></div>
@@ -304,8 +339,23 @@ onBeforeUnmount(() => {
             </el-collapse-item>
           </el-collapse>
         </section>
-        <section class="evidence-panel"><h3>整改跟踪</h3><el-table v-if="snapshot.rectifications.length" :data="snapshot.rectifications"><el-table-column prop="risk" label="问题" min-width="180" /><el-table-column prop="owner" label="负责人" /><el-table-column prop="due" label="截止日" /><el-table-column prop="status" label="状态" /></el-table><p v-else class="muted">当前范围暂无已关联的整改任务。复核风险后可分派责任人和截止日期。</p></section>
-        <details class="report-notes"><summary>查看报告范围与统计口径</summary><p v-for="note in snapshot.notes" :key="note">{{ note }}</p></details>
+        <section class="evidence-panel rectification-panel"><h3>整改跟踪</h3>
+          <el-table v-if="snapshot.rectifications.length" :data="snapshot.rectifications">
+            <el-table-column label="合同 / 风险 / 整改编号" min-width="240"><template #default="{ row }"><strong>{{ rectificationContract(row) }}</strong><p class="muted">R{{ row.risk_id }} · {{ rectificationId(row.id) }}</p></template></el-table-column>
+            <el-table-column prop="risk" label="问题" min-width="180" />
+            <el-table-column label="来源" min-width="210"><template #default="{ row }">{{ rectificationSource(row) }}</template></el-table-column>
+            <el-table-column prop="owner" label="负责人" min-width="100" />
+            <el-table-column label="截止日" min-width="120"><template #default="{ row }">{{ formatReportDate(row.due) }}</template></el-table-column>
+            <el-table-column prop="status" label="状态" min-width="100" />
+            <el-table-column label="操作" width="110" fixed="right"><template #default="{ row }"><el-button link :disabled="previewing" :aria-label="'查看整改 ' + rectificationId(row.id)" @click="openRectification(row)">查看整改</el-button></template></el-table-column>
+          </el-table><p v-else class="muted">当前范围暂无已关联的整改任务。复核风险后可分派责任人和截止日期。</p>
+        </section>
+        <details class="report-notes"><summary>查看报告范围与统计口径</summary>
+          <p>默认展示全部可见合同；勾选即联动，清空勾选恢复全量。筛选模式仅统计命中合同。导出始终跟随当前看板范围。</p>
+          <p>报告编号 {{ snapshot.report_id }}<template v-if="snapshot.schema_version"> · 数据版本 {{ snapshot.schema_version }}</template></p>
+          <template v-if="snapshot.operations"><p>统计日 {{ snapshot.operations.as_of_date }} · {{ snapshot.operations.metric_version }} · 历史数据不足，暂不显示环比。</p><p>{{ snapshot.operations.risk_count_basis }}</p></template>
+          <p v-for="note in snapshot.notes" :key="note">{{ note }}</p>
+        </details>
       </template>
       <el-empty v-else-if="contracts.length && !loading && !loadError && !previewing && !previewError" :description="invalidScope ? '当前范围无法展示，请调整筛选条件或合同数量' : '暂无看板数据，请刷新看板重试'" />
     </div>
@@ -322,7 +372,7 @@ onBeforeUnmount(() => {
           <dt>依据</dt><dd>{{ risk.basis || '未提供' }}</dd>
           <dt>核验状态</dt><dd>{{ riskEvidenceMeta(risk).label }} · 原文{{ risk.original_text_verified ? '已核验' : '未核验' }}</dd>
           <dt>核验记录</dt><dd>{{ validationModeLabel(risk.support_validation_mode) }} · {{ risk.support_validator_version || '版本未记录' }} · {{ risk.support_validation_failed_stage || '阶段未记录' }} · {{ risk.support_validation_reason_code || '原因码未记录' }}</dd>
-          <dt>人工复核记录</dt><dd v-if="risk.decision_trace?.human_review">操作人ID {{ risk.decision_trace.human_review.operator_id }} · {{ risk.decision_trace.human_review.reviewed_at }}<p>{{ risk.decision_trace.human_review.reason || '已重置为待复核' }}</p></dd><dd v-else>暂无人工复核记录，人工确认独立于机器证据核验。</dd>
+          <dt>人工复核记录</dt><dd v-if="risk.decision_trace?.human_review">操作人ID {{ risk.decision_trace.human_review.operator_id }} · {{ formatReportDateTime(risk.decision_trace.human_review.reviewed_at) }}<p>{{ risk.decision_trace.human_review.reason || '已重置为待复核' }}</p></dd><dd v-else>暂无人工复核记录，人工确认独立于机器证据核验。</dd>
           <dt>法规适用性</dt><dd><el-tag size="small" :type="applicabilityMeta(risk.applicability_status).type">{{ applicabilityMeta(risk.applicability_status).label }}</el-tag><span v-if="risk.applicability_reason_codes?.length"> · {{ risk.applicability_reason_codes.join('、') }}</span></dd>
           <dt>规则核验</dt><dd><template v-if="risk.rule_executions?.length"><span v-for="(rule, index) in risk.rule_executions" :key="index"><el-tag size="small" :type="ruleStatusMeta(rule.status).type">{{ ruleStatusMeta(rule.status).label }}</el-tag><span v-if="rule.rule_id"> {{ rule.rule_id }}</span><span v-if="index < risk.rule_executions.length - 1">；</span></span></template><span v-else>待核验</span></dd>
           <dt>决策结果</dt><dd><el-tag size="small" :type="decisionMeta(risk.decision_trace?.status).type">{{ decisionMeta(risk.decision_trace?.status).label }}</el-tag><span v-if="risk.decision_trace?.reason_codes?.length"> · {{ risk.decision_trace.reason_codes.join('、') }}</span></dd>
@@ -343,45 +393,54 @@ h2 { font-size: 23px; font-weight: 600; margin: 8px 0; letter-spacing: .02em; }
 h3 { margin: 0 0 8px; font-size: 15px; }
 p { line-height: 1.7; }
 .eyebrow { color: var(--brass); font-size: 12px; letter-spacing: .12em; margin: 0; }
-.muted,small { color: var(--muted); font-size: 12px; }
+.muted,small { color: var(--muted); font-size: 13px; }
 .selection-panel,.evidence-panel { background: var(--ink-2); border: 1px solid var(--line); border-radius: var(--r-md); padding: 20px; margin-bottom: 18px; min-width: 0; }
 .selection-panel { padding: 14px; margin-bottom: 12px; }
 .selection-panel .section-heading h3 { margin: 0; }
 .selection-panel .section-heading h3 span { display: inline-block; margin-left: 12px; font-weight: 400; }
 .filters { display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0; }
-.filters label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--ivory-dim); flex: 1 1 130px; min-width: 0; }
+.filters label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ivory-dim); flex: 1 1 130px; min-width: 0; }
 .filters .search-label { flex: 2 1 220px; }
 select,input[type=date] { color: var(--ivory); background: var(--ink-2); border: 1px solid var(--line); border-radius: 4px; padding: 7px 10px; height: 33px; min-width: 0; width: 100%; box-sizing: border-box; font: inherit; }
 input[type=checkbox],input[type=radio] { accent-color: var(--brass); width: 16px; height: 16px; cursor: pointer; vertical-align: middle; }
 .selection-actions { justify-content: flex-start; margin: 15px 0; }
-.pager { justify-content: flex-end; font-size: 12px; margin: 14px 0; }
+.pager { justify-content: flex-end; font-size: 13px; margin: 14px 0; }
 .scope-bar { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
-.scope-hint { color: var(--muted); font-size: 12px; margin: 10px 0 0; }
+.scope-hint { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 16px; font-size: 13px; }
 legend { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
 .scope-count { color: var(--brass); margin-left: auto; }
 .export-bar { padding: 0 0 8px; }
+.export-actions { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.export-mode { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 13px; }
+.export-mode select { min-height: 40px; width: 145px; }
+.export-hint { width: 100%; margin: 0; }
+.rectification-panel strong { overflow-wrap: anywhere; font-weight: 500; }
+.rectification-panel p { margin: 4px 0 0; }
 .report-body { min-height: 120px; }
 .snapshot-heading { margin: 10px 0; }
 .kpi-row { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; }
 .kpi-row article { padding: 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--ink-2); }
-.kpi-row span { font-size: 12px; color: var(--ivory-dim); }
+.kpi-row span { font-size: 13px; color: var(--ivory-dim); }
 .kpi-row strong { display: block; font-size: 28px; margin: 6px 0; font-family: 'JetBrains Mono', monospace; }
 .kpi-row em { font-size: 16px; font-style: normal; color: var(--muted); }
 .risk-high { color: var(--seal); }
-.quality-note { border-left: 3px solid var(--brass); padding-left: 12px; color: var(--ivory-dim); font-size: 12px; margin: 18px 0; }
+.operations-strip .selection-actions { margin:12px 0; font-size:13px; color:var(--ivory-dim); }
+.operations-strip .el-button { margin-left:0; }
+.quality-note { border-left: 3px solid var(--brass); padding-left: 12px; color: var(--ivory-dim); font-size: 13px; margin: 14px 0; }
+.quality-note span { display:block; color:var(--seal); }
 .chart-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; margin: 16px 0 20px; }
 .chart-grid :deep(.el-card) { min-width: 0; }
 .matrix-scroll { overflow: auto; max-height: 420px; }
-.risk-matrix { width: 100%; border-collapse: collapse; font-size: 12px; }
+.risk-matrix { width: 100%; border-collapse: collapse; font-size: 13px; }
 .risk-matrix th,.risk-matrix td { padding: 12px; border-bottom: 1px solid var(--line); text-align: center; min-width: 100px; }
 .risk-matrix th:first-child { text-align: left; min-width: 220px; max-width: 320px; overflow-wrap: anywhere; }
 .risk-matrix thead th { position: sticky; top: 0; background: var(--ink-2); z-index: 1; color: var(--muted); font-weight: 500; }
 .matrix-count { background: color-mix(in srgb, var(--seal) 14%, transparent); color: var(--seal); border: 1px solid color-mix(in srgb,var(--seal) 35%,transparent); padding: 7px 20px; border-radius: 4px; cursor: pointer; font-weight: 600; }
 .matrix-count:hover { background: color-mix(in srgb,var(--seal) 26%,transparent); }
 .elements { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-dt { font-size: 12px; color: var(--muted); margin-top: 12px; }
+dt { font-size: 13px; color: var(--muted); margin-top: 12px; }
 dd { margin: 7px 0 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .calculation { color: var(--brass); border-block: 1px solid var(--line); padding: 12px 0; }
 .payment-events { padding-left: 24px; }
@@ -390,8 +449,16 @@ dd { margin: 7px 0 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .payment-issue { border-left: 3px solid var(--seal); padding: 8px 14px; margin: 15px 0; }
 blockquote { margin: 12px 0; padding: 14px; background: var(--ink-2); border-left: 2px solid var(--brass); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
 .risk-evidence { padding: 5px 0 24px; margin-bottom: 20px; border-bottom: 1px solid var(--line); }
-.report-notes { font-size: 12px; color: var(--muted); margin: 22px 0; }
+.report-notes { font-size: 13px; color: var(--muted); margin: 22px 0; }
 .report-notes summary { cursor: pointer; }
-@media (max-width: 1100px) { .kpi-row { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+.reports :deep(.el-button) { min-height:40px; }
+fieldset label { display:inline-flex; align-items:center; min-height:40px; gap:5px; }
+.pager :deep(.el-button) { min-width:40px; }
+.contract-check { display:inline-flex; align-items:center; justify-content:center; cursor:pointer; }
+@media (max-width: 720px) { .kpi-row { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media (max-width: 720px) { .chart-grid,.elements { grid-template-columns: minmax(0,1fr); } .selection-panel,.evidence-panel { padding: 14px; } h2 { font-size: 20px; } .scope-count { margin-left: 0; } .report-heading { align-items: flex-start; } .export-bar { align-items: flex-start; } .kpi-row article { padding: 12px; } }
+@media (max-width: 720px) {
+  .filters select,.filters input[type=date],.matrix-count { min-height:40px; }
+  .matrix-count,.contract-check { min-width:40px; min-height:40px; }
+}
 </style>

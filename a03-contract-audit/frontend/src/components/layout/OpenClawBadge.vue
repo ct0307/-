@@ -101,11 +101,11 @@ onBeforeUnmount(() => {
   line-height: 1.3;
   min-width: 0;
 }
-.txt b     { font-size: 12px; color: var(--ivory); }
+.txt b     { font-size: 13px; color: var(--ivory); }
 .txt small {
-  max-width: 142px;
+  max-width: 180px;
   overflow: hidden;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ivory-dim);
   font-family: var(--mono);
   text-overflow: ellipsis;

@@ -32,7 +32,6 @@ import {
 } from '@/utils/audit-progress'
 import { formatOcrConfidence, reviewStatusLabel } from '@/utils/ocr-quality'
 import { isEvidenceVerified } from '@/utils/risk-evidence'
-import { riskTitle } from '@/utils/risk-presentation'
 import { batchTimingSummary, reviewReasonSummary } from '@/utils/professional-review'
 
 const session = useAuditSessionStore()
@@ -257,12 +256,15 @@ async function deleteImportDraft(itemId: number) {
   }
 }
 
-async function auditReadyItems() {
+async function auditReadyItems(requestedIds: number[] = []) {
   if (!['legal', 'finance', 'admin'].includes(auth.role)) {
     ElMessage.warning('当前角色无权发起审查')
     return
   }
-  const targetIds = [...inbox.auditTargetIds]
+  if (inbox.loading || batchStore.loading) return
+  const readyIds = new Set(inbox.readyIds)
+  const allowedIds = new Set(inbox.auditTargetIds)
+  const targetIds = [...new Set(requestedIds)].filter((id) => readyIds.has(id) && allowedIds.has(id))
   if (!targetIds.length) return
   try {
     const created = await batchStore.createFromImport(
@@ -872,11 +874,11 @@ const onboardSteps = [
                 >
                   <div class="risk-head">
                     <el-tag :type="levelMeta[r.level].type" size="small">{{ levelMeta[r.level].label }}风险</el-tag>
-                    <span class="risk-cat">{{ r.category }}</span>
                     <span class="risk-source">{{ r.agent === 'legal' ? '法务' : r.agent === 'finance' ? '财务' : '规则' }} · R{{ r.id }}</span>
                     <el-tag size="small" effect="plain" class="status-tag">{{ statusLabel[r.review_status] }}</el-tag>
                   </div>
-                  <h3 class="risk-title" :title="riskTitle(r)">{{ riskTitle(r) }}</h3>
+                  <h3 class="risk-title">{{ r.category?.trim() || '待核对风险' }}</h3>
+                  <p class="risk-summary">{{ r.risk_reason?.trim() || '暂无风险说明，请进入复核核对合同。' }}</p>
                   <RiskEvidenceStatus :risk="r" compact />
                   <span class="review-cta">
                     {{ _DONE_STATUS.has(r.review_status) ? '查看详情' : '进入复核' }}
@@ -944,8 +946,9 @@ const onboardSteps = [
 .contract-details summary:focus-visible, .contract-elements summary:focus-visible { outline: 2px solid var(--brass); outline-offset: 3px; }
 .contract-elements { border-top: 1px solid var(--line); padding-top: 14px; }
 .contract-elements .metadata-list { margin-top: 12px; }
-.risk-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; margin: 8px 0; color: var(--ivory); font: 600 16px/1.6 var(--sans); }
-.risk-source { color: var(--ivory-dim); font-size: 12px; }
+.risk-title { overflow-wrap: anywhere; margin: 8px 0 4px; color: var(--ivory); font: 600 16px/1.5 var(--sans); }
+.risk-summary { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; margin: 0; color: var(--ivory-dim); font: 400 14px/1.65 var(--sans); }
+.risk-source { color: var(--ivory-dim); font-size: 13px; }
 .kpi-mini strong small { font: 400 12px var(--sans); color: var(--ivory-dim); }
 @media (max-width: 640px) {
   .workspace-toolbar { gap: 8px; flex-wrap: wrap; }

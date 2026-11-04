@@ -23,6 +23,22 @@
   font-weight: 500;
 }
 
+// 手机保留紧凑排版，同时为常用操作提供足够的触控面积。
+@media (max-width: 768px) {
+  .el-button:not(.is-text):not(.is-link) {
+    min-height: 40px;
+  }
+  .el-button.is-circle:not(.is-text):not(.is-link) {
+    min-width: 40px;
+  }
+  .el-radio-button__inner {
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
+
 // —— 卡片：只承担内容分区，不作为漂浮装饰 ——
 .el-card {
   --el-card-border-color: var(--line);

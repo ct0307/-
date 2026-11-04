@@ -3,11 +3,17 @@
 import { computed } from 'vue'
 import type { EChartsCoreOption } from 'echarts/core'
 import BaseChart from './BaseChart.vue'
+import ChartDataDetails from './ChartDataDetails.vue'
 import type { ReportData } from '@/mock/reports'
 import { readThemePalette, useTheme } from '@/theme/theme'
 
-const props = withDefaults(defineProps<{ data: ReportData['trend']; labels?: [string, string, string] }>(), { labels: () => ['审查总数', '通过数', '高风险数'] })
+const props = withDefaults(defineProps<{ data: ReportData['trend']; labels?: [string, string, string]; note?: string }>(), { labels: () => ['审查总数', '通过数', '高风险数'], note: '' })
 const { effectiveTheme } = useTheme()
+const tableRows = computed(() => props.data.labels.map((day, i) => [day, props.data.total[i] ?? 0, props.data.pass[i] ?? 0, props.data.risk[i] ?? 0]))
+const explanation = computed(() => {
+  const last = tableRows.value.at(-1)
+  return (last ? `截至 ${last[0]}，${props.labels[0]} ${last[1]} 份，${props.labels[1]} ${last[2]} 份，${props.labels[2]} ${last[3]} 份。` : '暂无有效日期可展示累计分布。') + `按北京时间导入日期累计展示当前状态，不表示历史审查效果。${props.note}`
+})
 
 const option = computed<EChartsCoreOption>(() => {
   effectiveTheme.value
@@ -51,5 +57,8 @@ const option = computed<EChartsCoreOption>(() => {
 </script>
 
 <template>
-  <BaseChart :option="option" height="260px" />
+  <div>
+    <BaseChart :option="option" height="260px" aria-hidden="true" />
+    <ChartDataDetails title="导入日期数据" :headers="['导入日期（北京时间）', ...labels]" :rows="tableRows" :description="explanation" />
+  </div>
 </template>

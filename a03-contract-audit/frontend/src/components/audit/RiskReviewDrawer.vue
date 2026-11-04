@@ -13,7 +13,6 @@ import { isEvidenceVerified, relationEvidenceMeta, riskEvidenceMeta, validationM
 import { applicabilityMeta, ruleStatusMeta } from '@/utils/audit-trace'
 import { useAuthStore } from '@/stores/auth'
 import { originalTextLocated, riskReviewGuidance } from '@/utils/professional-review'
-import { riskTitle } from '@/utils/risk-presentation'
 import RiskEvidenceStatus from './RiskEvidenceStatus.vue'
 
 const props = defineProps<{
@@ -167,10 +166,10 @@ function onEnter(e: KeyboardEvent) {
       <!-- 风险详情 -->
       <div class="rd-head">
         <el-tag :type="levelMeta[risk.level].type" size="small">{{ levelMeta[risk.level].label }}</el-tag>
-        <span class="rd-cat">{{ risk.category }}</span>
+        <span class="rd-cat">{{ risk.agent === 'legal' ? '法务' : risk.agent === 'finance' ? '财务' : '规则' }} · R{{ risk.id }}</span>
         <span class="rd-confidence mono">{{ riskEvidenceMeta(risk).label }}</span>
       </div>
-      <h3 class="rd-problem-title">{{ riskTitle(risk) }}</h3>
+      <h3 class="rd-problem-title">{{ risk.category?.trim() || '待核对风险' }}</h3>
       <RiskEvidenceStatus :risk="risk" />
 
       <section class="rd-block evidence-step">
@@ -198,7 +197,7 @@ function onEnter(e: KeyboardEvent) {
         <span class="step-index mono">02</span>
         <div class="step-content">
           <h4>业务摘要</h4>
-          <p class="rd-text">{{ guidance?.summary }}</p>
+          <p class="rd-text">{{ risk.risk_reason?.trim() || guidance?.summary }}</p>
           <div class="reading-perspective">
             <el-radio-group v-model="readingPerspective" size="small" aria-label="阅读视角">
               <el-radio-button value="legal">法务视角</el-radio-button>
@@ -422,23 +421,23 @@ function onEnter(e: KeyboardEvent) {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 20px;
-  padding-bottom: 14px;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
   border-bottom: 1px solid var(--line);
 }
 .rd-problem-title { margin: 0; color: var(--ivory); font: 600 18px/1.5 var(--sans); overflow-wrap: anywhere; }
 .rd-cat {
   font-family: var(--sans);
-  font-weight: 600;
-  font-size: 15px;
-  color: var(--ivory);
+  font-weight: 500;
+  font-size: 13px;
+  color: var(--ivory-dim);
   min-width: 0;
   overflow-wrap: anywhere;
 }
 .rd-confidence {
   margin-left: auto;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 .rd-block {
   margin-bottom: 0;
@@ -507,7 +506,7 @@ function onEnter(e: KeyboardEvent) {
   padding: 10px 12px;
   line-height: 1.7;
   color: var(--ivory);
-  font-family: var(--serif);
+  font-family: var(--sans);
   background: var(--ink-3);
   border-left: 2px solid var(--brass);
   overflow-wrap: anywhere;
@@ -522,7 +521,7 @@ function onEnter(e: KeyboardEvent) {
 .rd-subtle {
   margin: 7px 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
@@ -556,7 +555,7 @@ function onEnter(e: KeyboardEvent) {
 .rd-validation-note {
   margin: 8px 0 0;
   color: var(--amber);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.6;
   overflow-wrap: anywhere;
 }

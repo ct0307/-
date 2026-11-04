@@ -1,8 +1,7 @@
 <script setup lang="ts">
-// 主布局：侧栏（支持折叠 + 移动端 overlay）+ 顶栏 + 主区 router-view。
-// collapsed 通过 provide 传给 AppSidebar，双方通过同一个 ref 驱动宽度和菜单状态。
-// mobileOpen 用于 ≤768px 时侧栏 overlay 的显隐。
-import { ref, provide, computed, onMounted, onUnmounted, watch } from 'vue'
+// 主布局：桌面侧栏 + 中小屏抽屉 + 顶栏 + 业务区。
+// 抽屉断点和开关统一向侧栏提供，避免布局与键盘行为使用不同阈值。
+import { ref, provide, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { Menu } from '@element-plus/icons-vue'
 import AppSidebar from '@/components/layout/AppSidebar.vue'
 import AppHeader from '@/components/layout/AppHeader.vue'
@@ -10,47 +9,97 @@ import AppHeader from '@/components/layout/AppHeader.vue'
 const collapsed = ref(false)
 provide('sidebarCollapsed', collapsed)
 
-// 移动端 overlay 开关
+const drawerMedia = window.matchMedia('(max-width: 1180px)')
+const isDrawer = ref(drawerMedia.matches)
+provide('sidebarDrawerMode', isDrawer)
+
 const mobileOpen = ref(false)
 provide('mobileSidebarOpen', mobileOpen)
+const drawerOpen = computed(() => isDrawer.value && mobileOpen.value)
+const sidebar = ref<InstanceType<typeof AppSidebar> | null>(null)
+const menuButton = ref<HTMLButtonElement | null>(null)
+let previousBodyOverflow: string | undefined
 
-// 判断移动端（≤768px）
-const isMobile = ref(false)
-function checkMobile() {
-  isMobile.value = window.innerWidth <= 768
-  if (!isMobile.value) mobileOpen.value = false
+function syncDrawerMode() {
+  const navigationHadFocus = sidebar.value?.$el.contains(document.activeElement)
+  isDrawer.value = drawerMedia.matches
+  if (!isDrawer.value) mobileOpen.value = false
+  else if (navigationHadFocus && !mobileOpen.value) {
+    nextTick(() => menuButton.value?.focus())
+  }
 }
 onMounted(() => {
-  checkMobile()
-  window.addEventListener('resize', checkMobile)
-  window.addEventListener('keydown', onKeydown)
+  drawerMedia.addEventListener('change', syncDrawerMode)
+  window.addEventListener('keydown', onKeydown, true)
+  window.addEventListener('focusin', onFocusin)
 })
 onUnmounted(() => {
-  window.removeEventListener('resize', checkMobile)
-  window.removeEventListener('keydown', onKeydown)
-  document.body.style.overflow = '' // 确保组件卸载时恢复滚动
+  drawerMedia.removeEventListener('change', syncDrawerMode)
+  window.removeEventListener('keydown', onKeydown, true)
+  window.removeEventListener('focusin', onFocusin)
+  restoreBodyScroll()
 })
 
 function toggleMobile() {
   mobileOpen.value = !mobileOpen.value
-  // 打开后的焦点迁移由 AppSidebar 在设完 roving tabindex 后统一处理，避免跨组件时序竞争
 }
 
-// Escape 关闭侧栏
+// 抽屉内部循环 Tab；Escape 与各关闭入口共享同一个开关。
 function onKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && mobileOpen.value) mobileOpen.value = false
+  if (!drawerOpen.value) return
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    mobileOpen.value = false
+    return
+  }
+  if (e.key !== 'Tab') return
+  const panel = sidebar.value?.$el as HTMLElement | undefined
+  if (!panel) return
+  const focusable = Array.from(panel.querySelectorAll<HTMLElement>(
+    'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+  )).filter(element => element.tabIndex >= 0 && element.getClientRects().length > 0
+    && getComputedStyle(element).visibility !== 'hidden')
+  const first = focusable[0]
+  const last = focusable[focusable.length - 1]
+  if (!first || !last) {
+    e.preventDefault()
+    panel.focus()
+  } else if (e.shiftKey && (document.activeElement === first || !panel.contains(document.activeElement))) {
+    e.preventDefault()
+    last.focus()
+  } else if (!e.shiftKey && (document.activeElement === last || !panel.contains(document.activeElement))) {
+    e.preventDefault()
+    first.focus()
+  }
 }
 
-// 侧栏打开时锁定背景滚动，关闭时恢复
-watch(mobileOpen, (open) => {
-  document.body.style.overflow = open ? 'hidden' : ''
+function onFocusin(e: FocusEvent) {
+  if (drawerOpen.value && !sidebar.value?.$el.contains(e.target)) {
+    void sidebar.value?.focusNavigation()
+  }
+}
+
+function restoreBodyScroll() {
+  if (previousBodyOverflow === undefined) return
+  document.body.style.overflow = previousBodyOverflow
+  previousBodyOverflow = undefined
+}
+
+watch(drawerOpen, async (open) => {
+  if (open) {
+    previousBodyOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+  } else {
+    restoreBodyScroll()
+  }
+  await nextTick()
+  if (open && drawerOpen.value) await sidebar.value?.focusNavigation()
+  else if (!drawerOpen.value && isDrawer.value) menuButton.value?.focus()
 })
 
-// 折叠态 64px（仅图标），展开态 264px；移动端不参与 grid 列计算
-const sidebarWidth = computed(() => {
-  if (isMobile.value) return '0px'
-  return collapsed.value ? '64px' : '264px'
-})
+const shellColumns = computed(() => isDrawer.value
+  ? 'minmax(0, 1fr)'
+  : `${collapsed.value ? '64px' : '264px'} minmax(0, 1fr)`)
 </script>
 
 <template>
@@ -58,7 +107,7 @@ const sidebarWidth = computed(() => {
     <!-- 移动端遮罩：点击关闭侧栏 -->
     <Transition name="backdrop-fade">
       <div
-        v-if="isMobile && mobileOpen"
+        v-if="drawerOpen"
         class="mobile-backdrop"
         @click="mobileOpen = false"
       />
@@ -66,19 +115,26 @@ const sidebarWidth = computed(() => {
 
     <!-- inert：移动端侧栏关闭时整体设为不可交互，一行覆盖所有后代元素（包括 UserSwitcher 等固定 tabindex 的元素） -->
     <AppSidebar
+      ref="sidebar"
       id="app-sidebar"
       class="shell-side"
-      :class="{ 'mobile-open': isMobile && mobileOpen, 'mobile-mode': isMobile }"
-      :inert="(isMobile && !mobileOpen) ? true : undefined"
+      :class="{ 'mobile-open': drawerOpen, 'mobile-mode': isDrawer }"
+      :inert="(isDrawer && !mobileOpen) ? true : undefined"
+      :role="isDrawer ? 'dialog' : undefined"
+      :aria-modal="drawerOpen ? true : undefined"
+      aria-label="主导航"
+      tabindex="-1"
     />
 
-    <div class="shell-main">
+    <div class="shell-main" :inert="drawerOpen ? true : undefined">
       <AppHeader>
         <!-- 移动端汉堡按钮，注入到 header actions 插槽 -->
         <button
-          v-if="isMobile"
+          v-if="isDrawer"
+          ref="menuButton"
+          type="button"
           class="hamburger-btn"
-          :aria-label="mobileOpen ? '关闭导航菜单' : '打开导航菜单'"
+          aria-label="打开导航菜单"
           :aria-expanded="mobileOpen"
           aria-controls="app-sidebar"
           @click="toggleMobile"
@@ -100,8 +156,9 @@ const sidebarWidth = computed(() => {
 <style scoped>
 .app-shell {
   display: grid;
-  grid-template-columns: v-bind(sidebarWidth) 1fr;
+  grid-template-columns: v-bind(shellColumns);
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   transition: grid-template-columns 0.25s ease;
 }
@@ -112,10 +169,12 @@ const sidebarWidth = computed(() => {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
   overflow: hidden;
 }
 .shell-content {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: 20px 28px 32px;
 }
@@ -134,7 +193,9 @@ const sidebarWidth = computed(() => {
   top: 0;
   left: 0;
   height: 100vh;
+  height: 100dvh;
   width: 264px !important;
+  max-width: calc(100vw - 32px);
   z-index: 100;
   transform: translateX(-100%);
   transition: transform 0.25s var(--ease);
@@ -166,6 +227,8 @@ const sidebarWidth = computed(() => {
   display: flex;
   align-items: center;
   justify-content: center;
+  min-width: 40px;
+  min-height: 40px;
   padding: 6px 8px;
   background: none;
   border: 1px solid var(--line);
@@ -179,18 +242,7 @@ const sidebarWidth = computed(() => {
   color: var(--brass);
 }
 
-/* 响应式：≤1180px 侧栏转顶部横向条（非移动端中间断点） */
-@media (max-width: 1180px) and (min-width: 769px) {
-  .app-shell {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto 1fr;
-    height: auto;
-    min-height: 100vh;
-    overflow: visible;
-  }
-  .shell-side {
-    height: auto;
-  }
+@media (max-width: 1180px) {
   .shell-content {
     padding: 18px 20px 28px;
   }
@@ -198,13 +250,6 @@ const sidebarWidth = computed(() => {
 
 /* 移动端（≤768px） */
 @media (max-width: 768px) {
-  .app-shell {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto 1fr;
-    height: auto;
-    min-height: 100vh;
-    overflow: visible;
-  }
   .shell-content {
     padding: 14px 16px 24px;
   }

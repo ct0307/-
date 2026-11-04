@@ -29,13 +29,14 @@ const emit = defineEmits<{
   deleteDraft: [itemId: number]
   toggleSelected: [itemId: number]
   toggleAllReady: []
-  auditReady: []
+  auditReady: [itemIds: number[]]
 }>()
 
 const fileInput = ref<HTMLInputElement | null>(null)
 const dragging = ref(false)
 const draftTypes = ref<Record<number, string>>({})
 const draftDepartments = ref<Record<number, string>>({})
+const serverValues = new Map<number, { contractType: string; department: string }>()
 const uploadLimits = ref<UploadLimits | null>(null)
 const uploadLimitsStatus = ref<'loading' | 'ready' | 'error'>('loading')
 const uploadLimitsHint = computed(() => {
@@ -55,27 +56,63 @@ onMounted(async () => {
 })
 
 watch(
-  () => props.items,
-  (items) => {
+  () => [props.items, props.departments] as const,
+  ([items]) => {
+    const itemIds = new Set(items.map((item) => item.id))
+    for (const id of serverValues.keys()) {
+      if (itemIds.has(id)) continue
+      serverValues.delete(id)
+      delete draftTypes.value[id]
+      delete draftDepartments.value[id]
+    }
     for (const item of items) {
-      draftTypes.value[item.id] = item.confirmed_type || item.suggested_type
-      draftDepartments.value[item.id] = item.department || props.departments[0] || ''
+      const previous = serverValues.get(item.id)
+      const next = {
+        contractType: item.confirmed_type || item.suggested_type,
+        department: item.department || props.departments[0] || '',
+      }
+      // 仅同步没有本地修改的字段；刷新和其他行确认不能覆盖尚未提交的草稿。
+      if (!previous || draftTypes.value[item.id] === previous.contractType) {
+        draftTypes.value[item.id] = next.contractType
+      }
+      if (!previous || draftDepartments.value[item.id] === previous.department) {
+        draftDepartments.value[item.id] = next.department
+      }
+      serverValues.set(item.id, next)
     }
   },
   { immediate: true, deep: true },
 )
 
+const effectiveReadyIds = computed(() => (
+  props.items.filter(isAuditReady).map((item) => item.id)
+))
+const effectiveSelectedIds = computed(() => (
+  props.selectedIds.filter((id) => effectiveReadyIds.value.includes(id))
+))
+const effectiveAuditIds = computed(() => (
+  props.selectedIds.length ? effectiveSelectedIds.value : effectiveReadyIds.value
+))
+const allEligibleSelected = computed(() => (
+  effectiveReadyIds.value.length > 0
+  && effectiveSelectedIds.value.length === effectiveReadyIds.value.length
+))
+const someEligibleSelected = computed(() => (
+  effectiveSelectedIds.value.length > 0 && !allEligibleSelected.value
+))
+
 const counts = computed(() => ({
   total: props.items.length,
-  ready: props.items.filter((item) => item.status === 'ready').length,
-  attention: props.items.filter((item) => item.status === 'awaiting_confirmation').length,
+  ready: effectiveReadyIds.value.length,
+  attention: props.items.filter(shouldConfirm).length,
   failed: props.items.filter((item) => item.status === 'failed').length,
 }))
 
 const auditButtonLabel = computed(() => {
   if (props.canReview === false) return '请通过合同交接提交法务审查'
   if (!counts.value.ready) return '暂无就绪合同'
-  if (props.selectedIds.length) return `审查选中的 ${props.selectedIds.length} 份合同`
+  if (props.selectedIds.length && !effectiveSelectedIds.value.length) return '请先确认所选合同'
+  if (props.selectedIds.length) return `审查选中的 ${effectiveSelectedIds.value.length} 份合同`
   return `审查全部 ${counts.value.ready} 份就绪合同`
 })
 
@@ -128,7 +165,30 @@ function shouldConfirm(item: ImportItem) {
     ))
 }
 
+function isAuditReady(item: ImportItem) {
+  return item.status === 'ready' && !shouldConfirm(item)
+}
+
+function toggleSelected(item: ImportItem) {
+  if (props.loading || !isAuditReady(item)) return
+  emit('toggleSelected', item.id)
+}
+
+function toggleAllEligible() {
+  if (props.loading) return
+  const selectAll = !allEligibleSelected.value
+  for (const id of effectiveReadyIds.value) {
+    if (props.selectedIds.includes(id) !== selectAll) emit('toggleSelected', id)
+  }
+}
+
+function auditReady() {
+  if (props.loading || props.canReview === false || !effectiveAuditIds.value.length) return
+  emit('auditReady', [...effectiveAuditIds.value])
+}
+
 function confirm(item: ImportItem) {
+  if (props.loading) return
   const contractType = draftTypes.value[item.id]?.trim()
   const department = draftDepartments.value[item.id]?.trim()
   if (contractType && department) emit('confirm', item.id, contractType, department)
@@ -216,11 +276,11 @@ async function deleteDraft(item: ImportItem) {
           <input
             class="row-checkbox"
             type="checkbox"
-            :checked="allReadySelected"
-            :indeterminate.prop="someReadySelected"
-            :disabled="readyIds.length === 0 || loading"
+            :checked="allEligibleSelected"
+            :indeterminate.prop="someEligibleSelected"
+            :disabled="effectiveReadyIds.length === 0 || loading"
             aria-label="全选就绪合同"
-            @change="emit('toggleAllReady')"
+            @change="toggleAllEligible"
           >
         </span>
         <span role="columnheader">文件</span>
@@ -240,10 +300,10 @@ async function deleteDraft(item: ImportItem) {
           <input
             class="row-checkbox"
             type="checkbox"
-            :checked="selectedIds.includes(item.id)"
-            :disabled="item.status !== 'ready'"
+            :checked="effectiveSelectedIds.includes(item.id)"
+            :disabled="!isAuditReady(item) || loading"
             :aria-label="`选择${item.filename}`"
-            @change="emit('toggleSelected', item.id)"
+            @change="toggleSelected(item)"
           >
         </div>
         <div class="file-cell" role="cell" data-label="文件">
@@ -270,8 +330,8 @@ async function deleteDraft(item: ImportItem) {
         </div>
         <div role="cell" data-label="状态">
           <div class="status-tags">
-            <el-tag :type="statusMeta[item.status].type" size="small">
-              {{ statusMeta[item.status].label }}
+            <el-tag :type="item.status === 'ready' && shouldConfirm(item) ? 'warning' : statusMeta[item.status].type" size="small">
+              {{ item.status === 'ready' && shouldConfirm(item) ? '修改未确认' : statusMeta[item.status].label }}
             </el-tag>
             <el-tag v-if="item.requires_review" type="warning" effect="plain" size="small">
               需人工复核
@@ -282,7 +342,7 @@ async function deleteDraft(item: ImportItem) {
           <el-select
             v-model="draftTypes[item.id]"
             :aria-label="`${item.filename} 的合同类型`"
-            :disabled="isLocked(item) || !item.contract_id"
+            :disabled="loading || isLocked(item) || !item.contract_id"
             filterable
             size="small"
             placeholder="请选择类型"
@@ -295,7 +355,7 @@ async function deleteDraft(item: ImportItem) {
             v-if="canChangeDepartment && item.contract_id"
             v-model="draftDepartments[item.id]"
             :aria-label="`${item.filename} 的归属部门`"
-            :disabled="isLocked(item)"
+            :disabled="loading || isLocked(item)"
             filterable
             size="small"
           >
@@ -309,7 +369,7 @@ async function deleteDraft(item: ImportItem) {
             size="small"
             type="primary"
             plain
-            :disabled="!draftTypes[item.id] || !draftDepartments[item.id]"
+            :disabled="loading || !draftTypes[item.id] || !draftDepartments[item.id]"
             :aria-label="`确认 ${item.filename}`"
             @click="confirm(item)"
           >确认</el-button>
@@ -357,14 +417,14 @@ async function deleteDraft(item: ImportItem) {
 
     <footer class="action-bar">
       <span class="audit-scope-hint">
-        {{ selectedIds.length ? `已选 ${selectedIds.length} 份就绪合同` : '待确认和失败合同不会进入审查' }}
+        {{ selectedIds.length ? (effectiveSelectedIds.length ? `已选 ${effectiveSelectedIds.length} 份就绪合同` : '所选合同存在未确认修改，请先确认') : '待确认和失败合同不会进入审查' }}
       </span>
       <el-button
         type="primary"
         :loading="loading"
-        :disabled="counts.ready === 0 || canReview === false"
+        :disabled="effectiveAuditIds.length === 0 || canReview === false"
         :aria-label="auditButtonLabel"
-        @click="emit('auditReady')"
+        @click="auditReady"
       >{{ auditButtonLabel }}</el-button>
     </footer>
   </section>

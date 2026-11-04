@@ -3,6 +3,7 @@
 import { computed } from 'vue'
 import type { EChartsCoreOption } from 'echarts/core'
 import BaseChart from './BaseChart.vue'
+import ChartDataDetails from './ChartDataDetails.vue'
 import type { ReportData } from '@/mock/reports'
 import { readThemePalette, useTheme } from '@/theme/theme'
 
@@ -48,5 +49,8 @@ const option = computed<EChartsCoreOption>(() => {
 </script>
 
 <template>
-  <BaseChart :option="option" height="260px" />
+  <div>
+    <BaseChart :option="option" height="260px" aria-hidden="true" />
+    <ChartDataDetails title="高风险类别数据" :headers="['高风险类别', '条款数']" :rows="[...data].sort((a, b) => b.value - a.value).map(row => [row.name, row.value])" :description="`按高风险条款数排序，展示前 ${data.length} 个类别，共 ${data.reduce((sum, row) => sum + row.value, 0)} 条；同一合同可包含多个类别，条款数不代表合同数。`" />
+  </div>
 </template>

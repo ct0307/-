@@ -2,7 +2,7 @@
 // 侧栏：品牌印章徽标 + 导航（按角色过滤）+ OpenClaw 状态 + 用户卡片 + 折叠按钮。
 // collapsed 由 MainLayout 通过 provide 注入，双方共享同一个 ref。
 import { computed, inject, nextTick, onMounted, ref, watch, type Ref } from 'vue'
-import { Expand, Fold } from '@element-plus/icons-vue'
+import { Close, Expand, Fold } from '@element-plus/icons-vue'
 import { useRoute } from 'vue-router'
 import { NAV_ITEMS } from '@/config/nav'
 import { useAuthStore } from '@/stores/auth'
@@ -15,6 +15,9 @@ const auth = useAuthStore()
 // 折叠状态：由 MainLayout 注入；fallback 为本地 ref（防止脱离 layout 独用时报错）
 const collapsed = inject<Ref<boolean>>('sidebarCollapsed', ref(false))
 const mobileOpen = inject<Ref<boolean>>('mobileSidebarOpen', ref(false))
+const isDrawer = inject<Ref<boolean>>('sidebarDrawerMode', ref(false))
+const effectiveCollapsed = computed(() => collapsed.value && !isDrawer.value)
+const sidebarElement = ref<HTMLElement | null>(null)
 
 function toggleCollapse() {
   collapsed.value = !collapsed.value
@@ -27,72 +30,63 @@ const activeIndex = computed(() => route.path)
 // ── 无障碍：roving tabindex + 移动端状态联动 ──
 // el-menu-item 默认 tabindex=-1，Tab 键完全跳过侧栏。
 // 策略：激活项设 0（Tab 可达）；移动端侧栏关闭时全部设 -1（防止 Tab 聚焦屏外元素）。
-// 注意：EP 在路由变化后会重置 tabindex，用 nextTick + setTimeout 双重保障。
-// focusActive=true 时，在设完 tabindex 的同一帧内聚焦激活菜单项
-// （由 AppSidebar 统一负责，避免 MainLayout 跨组件查询与本组件 setTimeout 的时序竞争）
+// 等待菜单 DOM 更新后再应用，查询范围限制在本组件。
 async function applyRovingTabindex(focusActive = false) {
   await nextTick()
-  // 用 setTimeout 确保 EP 内部 DOM 更新完成后再设置 tabindex
-  setTimeout(() => {
-    const items = document.querySelectorAll<HTMLElement>('.sidebar .el-menu-item')
-    if (!items.length) return
-    // 移动端且侧栏未展开：全部 -1，不允许 Tab 进入屏外元素
-    if (!mobileOpen.value && window.innerWidth <= 768) {
-      items.forEach((el) => el.setAttribute('tabindex', '-1'))
-      return
-    }
-    let activeEl: HTMLElement | null = null
-    items.forEach((el) => {
-      if (el.classList.contains('is-active')) {
-        el.setAttribute('tabindex', '0')
-        activeEl = el
-      } else {
-        el.setAttribute('tabindex', '-1')
-      }
-    })
-    if (!activeEl) {
-      items[0].setAttribute('tabindex', '0')
-      activeEl = items[0]
-    }
-    // 移动端打开侧栏后聚焦激活项（tabindex 已就绪，无竞争）
-    if (focusActive && activeEl) activeEl.focus()
-  }, 0)
+  const items = Array.from(sidebarElement.value?.querySelectorAll<HTMLElement>('.el-menu-item') ?? [])
+  if (!items.length) return
+  if (isDrawer.value && !mobileOpen.value) {
+    items.forEach(element => element.setAttribute('tabindex', '-1'))
+    return
+  }
+  const activeElement = items.find(element => element.classList.contains('is-active')) ?? items[0]
+  items.forEach(element => element.setAttribute('tabindex', element === activeElement ? '0' : '-1'))
+  if (focusActive) activeElement.focus()
 }
 
+function closeDrawer() {
+  if (isDrawer.value) mobileOpen.value = false
+}
+
+function focusNavigation() {
+  return applyRovingTabindex(true)
+}
+
+defineExpose({ focusNavigation })
 onMounted(() => applyRovingTabindex())
-watch(() => route.path, () => {
-  // 移动端点击导航后自动关闭侧栏
-  if (mobileOpen.value && window.innerWidth <= 768) {
-    mobileOpen.value = false
-  }
-  applyRovingTabindex()
+watch(() => route.fullPath, () => {
+  closeDrawer()
+  void applyRovingTabindex()
 })
-watch(collapsed, () => applyRovingTabindex())
-// 移动端打开侧栏时，设完 tabindex 后聚焦激活菜单项
-watch(mobileOpen, (open) => applyRovingTabindex(open && window.innerWidth <= 768))
+watch([effectiveCollapsed, mobileOpen, isDrawer, menuItems], () => applyRovingTabindex())
 </script>
 
 <template>
-  <aside class="sidebar" :class="{ 'is-collapsed': collapsed }">
+  <aside ref="sidebarElement" class="sidebar" :class="{ 'is-collapsed': effectiveCollapsed }">
     <!-- 品牌区 -->
     <div class="brand">
       <span class="brand-mark seal-badge">契</span>
-      <div v-if="!collapsed" class="brand-txt">
+      <div v-if="!effectiveCollapsed" class="brand-txt">
         <b>契鉴</b>
         <small>CONTRACT REVIEW</small>
       </div>
+      <button v-if="isDrawer" class="drawer-close" type="button" aria-label="关闭导航菜单" @click="closeDrawer">
+        <el-icon :size="20"><Close /></el-icon>
+      </button>
     </div>
 
     <!-- 导航菜单：collapse 模式下只显示图标，悬停 tooltip 显示标签 -->
     <el-menu
       :default-active="activeIndex"
-      :collapse="collapsed"
+      :collapse="effectiveCollapsed"
       :collapse-transition="true"
       router
       class="nav"
+      aria-label="业务导航"
+      @select="closeDrawer"
     >
       <template v-for="item in menuItems" :key="item.index">
-      <li v-if="item.group && !collapsed" class="nav-group" role="presentation">{{ item.group }}</li>
+      <li v-if="item.group && !effectiveCollapsed" class="nav-group" role="presentation">{{ item.group }}</li>
       <el-menu-item :index="item.index">
         <el-icon><component :is="item.icon" /></el-icon>
         <template #title>{{ item.label }}</template>
@@ -102,11 +96,12 @@ watch(mobileOpen, (open) => applyRovingTabindex(open && window.innerWidth <= 768
 
     <!-- 底部：折叠按钮 + 状态 + 用户卡片（折叠时只保留折叠按钮） -->
     <div class="sidebar-foot">
-      <template v-if="!collapsed">
+      <template v-if="!effectiveCollapsed">
         <OpenClawBadge />
-        <UserSwitcher />
+        <UserSwitcher :teleported="!isDrawer" />
       </template>
       <button
+        v-if="!isDrawer"
         class="collapse-btn"
         :title="collapsed ? '展开侧栏' : '收起侧栏'"
         :aria-label="collapsed ? '展开侧栏' : '收起侧栏'"
@@ -125,7 +120,8 @@ watch(mobileOpen, (open) => applyRovingTabindex(open && window.innerWidth <= 768
 .nav-group { list-style:none; color:var(--muted); font:500 12px/1.5 var(--sans); padding:16px 20px 6px; }
 .sidebar {
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-height: 0;
   height: 100%;
   background: var(--ink-2);
   border-right: 1px solid var(--line);
@@ -165,10 +161,30 @@ watch(mobileOpen, (open) => applyRovingTabindex(open && window.innerWidth <= 768
   color: var(--muted);
   font-family: var(--mono);
 }
+.drawer-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  margin-left: auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ivory);
+  cursor: pointer;
+}
+.drawer-close:hover {
+  background: var(--brass-soft);
+  color: var(--brass);
+}
 
 /* 导航 */
 .nav {
   padding: 12px 8px;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
   /* 必须覆盖 el-menu 默认边框 */

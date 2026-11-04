@@ -92,12 +92,22 @@ test('阅读视角切换只改变关注提示，共用风险和复核动作', as
   expect(await page.evaluate(() => localStorage.getItem('role'))).toBe('legal')
 })
 
-test('业务摘要完整保留币种和业务编号，详情不改写原始风险说明', async ({ page }) => {
+test('短标题便于扫读，业务摘要完整保留币种和业务编号', async ({ page }) => {
   const businessReason = '合同A_2026_001：付款币种为美元（USD）或人民币（CNY），请核对结算口径。'
   await prepare(page, [{ ...pendingRisk, risk_reason: businessReason }])
   const riskCard = page.getByRole('button', { name: '复核风险：付款期限待核对' })
-  await expect(riskCard.locator('.risk-title')).toHaveText(businessReason.replace(/。$/u, ''))
+  await expect(riskCard.locator('.risk-title')).toHaveText(pendingRisk.category)
+  await expect(riskCard.locator('.risk-summary')).toHaveText(businessReason)
   const drawer = await openRisk(page)
+  await expect(drawer.locator('.rd-problem-title')).toHaveText(pendingRisk.category)
+  await expect(drawer.locator('.business-summary > .step-content > .rd-text')).toHaveText(businessReason)
+})
+
+test('长风险说明保留全文，类别标题不截断金额或不确定语气', async ({ page }) => {
+  const businessReason = '合同A_2026_001按USD 100.50/日计费，可能增加负担。'.repeat(12)
+  await prepare(page, [{ ...pendingRisk, risk_reason: businessReason }])
+  const drawer = await openRisk(page)
+  await expect(drawer.locator('.rd-problem-title')).toHaveText(pendingRisk.category)
   await expect(drawer.locator('.business-summary > .step-content > .rd-text')).toHaveText(businessReason)
 })
 
