@@ -232,7 +232,12 @@ async function confirmImportItem(itemId: number, contractType: string, departmen
 
 async function retryImportItem(itemId: number) {
   try {
-    await inbox.retry(itemId)
+    const item = await inbox.retry(itemId)
+    if (!item) return
+    if (item.status === 'failed') {
+      ElMessage.error(item.error_message?.trim() || '重新解析失败，请稍后重试')
+      return
+    }
     ElMessage.success('已重新提交解析')
   } catch {
     ElMessage.error(inbox.error || '重新解析失败')

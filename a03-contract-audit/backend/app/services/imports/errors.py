@@ -63,6 +63,13 @@ PARSE_INTERNAL_ERROR = ImportFailure(
     retryable=True,
     http_status=500,
 )
+DISPATCH_PENDING = ImportFailure(
+    code="DISPATCH_PENDING",
+    message="文件已保存，解析任务未能启动，请点击重试",
+    action="重试解析",
+    retryable=True,
+    http_status=503,
+)
 
 _FAILURES_BY_CODE = {
     failure.code: failure
@@ -74,6 +81,7 @@ _FAILURES_BY_CODE = {
         OCR_LIMIT_EXCEEDED,
         OCR_PROTOCOL_ERROR,
         PARSE_INTERNAL_ERROR,
+        DISPATCH_PENDING,
     )
 }
 

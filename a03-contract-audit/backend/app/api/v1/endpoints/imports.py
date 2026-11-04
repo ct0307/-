@@ -34,7 +34,7 @@ from app.services.imports.capacity import (
     record_upload_sizes,
     serialize_append_transaction,
 )
-from app.services.imports.errors import failure_for_code
+from app.services.imports.errors import DISPATCH_PENDING, failure_for_code
 from app.services.imports.service import summarize_import
 from app.tasks.dispatcher import dispatch_import_item
 
@@ -163,6 +163,53 @@ def _dispatch_import_item(item_id: int) -> str:
     return dispatch_import_item(item_id)
 
 
+def _dispatch_with_recovery(db: Session, item: ImportBatchItem) -> None:
+    """提交后的派发失败转为可重试；已被执行者领取的状态不回退。"""
+    item_id, attempts = item.id, item.attempts
+    try:
+        _dispatch_import_item(item_id)
+    except Exception:
+        db.rollback()
+        db.query(ImportBatchItem).filter(
+            ImportBatchItem.id == item_id,
+            ImportBatchItem.status == "queued",
+            ImportBatchItem.attempts == attempts,
+        ).update({
+            ImportBatchItem.status: "failed",
+            ImportBatchItem.error_code: DISPATCH_PENDING.code,
+            ImportBatchItem.error_message: DISPATCH_PENDING.message,
+        }, synchronize_session=False)
+        db.commit()
+        db.expire_all()
+
+
+def _lock_import_draft(db: Session, contract: Contract) -> Contract:
+    """与审查领取共用合同互斥点，仅允许修改尚未进入审查的草稿。"""
+    active_job = exists().where(
+        AuditBatchItem.contract_id == Contract.id,
+        AuditBatchItem.status.in_(ACTIVE_AUDIT_ITEM_STATUSES),
+    )
+    claimed = db.query(Contract).filter(
+        Contract.id == contract.id,
+        Contract.department == contract.department,
+        Contract.deleted_at.is_(None),
+        Contract.audit_generation == 0,
+        Contract.status.notin_((*ACTIVE_AUDIT_ITEM_STATUSES, "done")),
+        ~active_job,
+    ).update({Contract.audit_generation: Contract.audit_generation}, synchronize_session=False)
+    if claimed != 1:
+        raise HTTPException(status.HTTP_409_CONFLICT, "合同已进入审查、归属已变化或已删除，不能修改导入草稿")
+    db.refresh(contract)
+    return contract
+
+
+def _visible_import_status(item: ImportBatchItem) -> str:
+    """旧派发失败记录也显示失败与重试入口，不把它伪装成正在排队。"""
+    if item.status == "queued" and item.error_code == DISPATCH_PENDING.code:
+        return "failed"
+    return item.status
+
+
 def _item_out(item: ImportBatchItem) -> ImportItemOut:
     contract = item.contract
     failure = failure_for_code(item.error_code)
@@ -170,7 +217,7 @@ def _item_out(item: ImportBatchItem) -> ImportItemOut:
         id=item.id,
         contract_id=item.contract_id,
         filename=item.filename,
-        status=item.status,
+        status=_visible_import_status(item),
         error_code=item.error_code,
         error_message=item.error_message,
         error_action=failure.action if failure else None,
@@ -186,7 +233,7 @@ def _item_out(item: ImportBatchItem) -> ImportItemOut:
 
 
 def _refresh_batch(batch: ImportBatch) -> None:
-    summary = summarize_import([item.status for item in batch.items])
+    summary = summarize_import([_visible_import_status(item) for item in batch.items])
     batch.total = summary.total
     batch.ready = summary.ready
     batch.failed = summary.failed
@@ -340,11 +387,8 @@ def create_import(
     for item in new_items:
         if item.status != "queued":
             continue
-        try:
-            _dispatch_import_item(item.id)
-        except Exception:
-            item.error_code = "DISPATCH_PENDING"
-            item.error_message = "文件已保存，正在等待重新解析"
+        _dispatch_with_recovery(db, item)
+    _refresh_batch(batch)
     db.commit()
     return _batch_out(batch)
 
@@ -464,11 +508,8 @@ def _append_import_items(
     for item in new_items:
         if item.status != "queued":
             continue
-        try:
-            _dispatch_import_item(item.id)
-        except Exception:
-            item.error_code = "DISPATCH_PENDING"
-            item.error_message = "文件已保存，正在等待重新解析"
+        _dispatch_with_recovery(db, item)
+    _refresh_batch(batch)
     db.commit()
     return _batch_out(batch)
 
@@ -491,26 +532,31 @@ def confirm_item(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> ImportItemOut:
-    batch, item = _get_item(db, batch_id, item_id, user)
-    if not item.contract or item.status not in {"awaiting_confirmation", "ready"}:
-        raise HTTPException(status.HTTP_409_CONFLICT, "当前导入项不能确认")
-    require_department_access(user, body.department)
-    before = {"type": item.contract.contract_type, "department": item.contract.department}
-    item.contract.contract_type = body.contract_type.strip()
-    item.contract.department = body.department.strip()
-    item.contract.type_confirmed_by = user.id
-    item.contract.type_confirmed_at = datetime.now(timezone.utc)
-    item.status = "ready"
-    db.add(AuditLog(
-        user_id=user.id,
-        action="contract_type_confirm",
-        target=f"contract:{item.contract.id}",
-        detail=f"before={before},type={item.contract.contract_type},department={item.contract.department}",
-    ))
-    _refresh_batch(batch)
-    db.commit()
-    db.refresh(item)
-    return _item_out(item)
+    with serialize_append_transaction(db):
+        batch, item = _get_item(db, batch_id, item_id, user)
+        if not item.contract:
+            raise HTTPException(status.HTTP_409_CONFLICT, "当前导入项不能确认")
+        contract = _lock_import_draft(db, item.contract)
+        db.refresh(item)
+        if item.status not in {"awaiting_confirmation", "ready"}:
+            raise HTTPException(status.HTTP_409_CONFLICT, "当前导入项不能确认")
+        require_department_access(user, body.department)
+        before = {"type": contract.contract_type, "department": contract.department}
+        contract.contract_type = body.contract_type.strip()
+        contract.department = body.department.strip()
+        contract.type_confirmed_by = user.id
+        contract.type_confirmed_at = datetime.now(timezone.utc)
+        item.status = "ready"
+        db.add(AuditLog(
+            user_id=user.id,
+            action="contract_type_confirm",
+            target=f"contract:{contract.id}",
+            detail=f"before={before},type={contract.contract_type},department={contract.department}",
+        ))
+        _refresh_batch(batch)
+        db.commit()
+        db.refresh(item)
+        return _item_out(item)
 
 
 @router.post("/{batch_id}/items/{item_id}/retry", response_model=ImportItemOut)
@@ -520,17 +566,25 @@ def retry_item(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> ImportItemOut:
-    batch, item = _get_item(db, batch_id, item_id, user)
-    if item.status != "failed" or item.contract is None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "仅解析失败的合同可以重试")
-    item.status = "queued"
-    item.error_code = None
-    item.error_message = None
-    _refresh_batch(batch)
-    db.commit()
-    _dispatch_import_item(item.id)
-    db.refresh(item)
-    return _item_out(item)
+    with serialize_append_transaction(db):
+        batch, item = _get_item(db, batch_id, item_id, user)
+        if item.contract is None:
+            raise HTTPException(status.HTTP_409_CONFLICT, "仅解析失败或派发失败的合同可以重试")
+        _lock_import_draft(db, item.contract)
+        db.refresh(item)
+        legacy_dispatch_failure = item.status == "queued" and item.error_code == DISPATCH_PENDING.code
+        if item.status != "failed" and not legacy_dispatch_failure:
+            raise HTTPException(status.HTTP_409_CONFLICT, "仅解析失败或派发失败的合同可以重试")
+        item.status = "queued"
+        item.error_code = None
+        item.error_message = None
+        _refresh_batch(batch)
+        db.commit()
+        _dispatch_with_recovery(db, item)
+        _refresh_batch(batch)
+        db.commit()
+        db.refresh(item)
+        return _item_out(item)
 
 
 @router.delete("/{batch_id}/items/{item_id}/record", status_code=status.HTTP_204_NO_CONTENT)

@@ -1,19 +1,18 @@
 """给演示合同（storage/demo/ 占位路径，无真实文件）直接写入 elements_json。
 
 真实上传合同（绝对路径）通过 LLM 回填脚本处理，此脚本只处理演示占位合同。
-幂等：已有 party_a 的合同跳过。用法：./.venv/Scripts/python.exe -m scripts.seed_demo_elements
+幂等：已有 party_a 的合同跳过。用法：
+    python -m scripts.seed_demo_elements --demo-database ../outputs/demo/run/a03_demo.db
 """
+import argparse
 import json
-import os
 import sys
 from pathlib import Path
 
 _BACKEND_DIR = Path(__file__).resolve().parent.parent
-os.chdir(_BACKEND_DIR)
 sys.path.insert(0, str(_BACKEND_DIR))
 
-from app.db.session import SessionLocal
-from app.models.models import Contract
+from scripts.demo_guard import demo_session
 
 # 演示合同要素：按 filename 设计真实可信的甲方/标的/收付款节点
 _DEMO_ELEMENTS: dict[str, dict] = {
@@ -116,30 +115,46 @@ _DEMO_ELEMENTS: dict[str, dict] = {
 }
 
 
-def main() -> None:
-    db = SessionLocal()
+def seed_elements(db) -> tuple[int, int]:
+    """只为明确的合成占位路径补充演示要素；绝不按文件名单独匹配。"""
+    from app.models.models import Contract
+
+    ok = skip = 0
+    for filename, elems in _DEMO_ELEMENTS.items():
+        c = db.query(Contract).filter(
+            Contract.filename == filename, Contract.storage_path == f"storage/demo/{filename}"
+        ).first()
+        if not c:
+            print(f"  [SKIP] {filename[:30]} 合同记录不存在")
+            continue
+        try:
+            existing = json.loads(c.elements_json or "{}")
+        except (TypeError, json.JSONDecodeError):
+            existing = {}
+        if not isinstance(existing, dict):
+            existing = {}
+        if existing.get("party_a"):
+            print(f"  [SKIP] {filename[:30]} 已有要素，跳过")
+            skip += 1
+            continue
+        c.elements_json = json.dumps(elems, ensure_ascii=False)
+        ok += 1
+        print(f"  [OK]   {filename[:40]}")
+    db.commit()
+    print(f"\n演示合同要素填充完成: 更新 {ok}  跳过(已有) {skip}")
+    return ok, skip
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="仅为独立演示库中的合成占位合同填充要素")
+    parser.add_argument("--demo-database", required=True, help="已初始化且位于项目 outputs/demo/ 下的 SQLite 文件")
+    args = parser.parse_args(argv)
     try:
-        ok = skip = 0
-        for filename, elems in _DEMO_ELEMENTS.items():
-            c = db.query(Contract).filter(Contract.filename == filename).first()
-            if not c:
-                print(f"  [SKIP] {filename[:30]} 合同记录不存在")
-                continue
-            try:
-                existing = json.loads(c.elements_json or "{}")
-            except Exception:
-                existing = {}
-            if existing.get("party_a"):
-                print(f"  [SKIP] {filename[:30]} 已有要素，跳过")
-                skip += 1
-                continue
-            c.elements_json = json.dumps(elems, ensure_ascii=False)
-            ok += 1
-            print(f"  [OK]   {filename[:40]}")
-        db.commit()
-        print(f"\n演示合同要素填充完成: 更新 {ok}  跳过(已有) {skip}")
-    finally:
-        db.close()
+        with demo_session(args.demo_database) as db:
+            print("[警告] 写入的是预设合成要素，未解析真实合同，不构成机器成功审查证据。")
+            seed_elements(db)
+    except ValueError as error:
+        parser.error(str(error))
 
 
 if __name__ == "__main__":

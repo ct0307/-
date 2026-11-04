@@ -1,16 +1,23 @@
 """演示数据 seed 脚本：幂等可重跑，为 Dashboard/Reports/Knowledge 灌基线数据。
 
 用法（backend 目录下）：
-    python -m scripts.seed_demo
+    python -m scripts.seed_demo --demo-database ../outputs/demo/run/a03_demo.db --initialize-demo --initialize-only
+    python -m scripts.seed_demo --demo-database ../outputs/demo/run/a03_demo.db
 
 设计要点：
-- 幂等：以 filename / (source+content) 为哨兵判重，已存在则跳过，可安全重跑。
+- 入口只接受 outputs/demo/ 下带双重标记的独立库，不读取原工作目录的 .env。
+- --initialize-only 只创建四角色演示账号和基础字典，不写入合同或模拟审查。
+- 合成数据仅用于页面展示，不构成机器成功审查或性能测量证据。
+- 幂等：以 filename+演示占位路径 / (source+content) 为哨兵判重。
 - 覆盖面：~12 份合同（4 部门）+ 每份 2~4 条风险（high/medium/low × legal/finance ×
   各 review_status × 各 tier）+ 12 条知识库切片（四类 category）。
 - 绕开 embedding：DeepSeek 无 embedding 端点，知识库切片直接写 embedding=""，
   RAG 走已有关键词降级检索。
 - category 中英映射：law→法律法规、template→标准条款、rule→风险规则、case→典型案例。
 """
+from __future__ import annotations
+
+import argparse
 import json
 import os
 import sys
@@ -18,20 +25,7 @@ import sys
 # 允许 `python scripts/seed_demo.py` 直接跑（把 backend 加入 sys.path）
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from app.core.logging import get_logger
-from app.core.security import hash_password
-from app.db.init_db import init_db
-from app.db.session import SessionLocal
-from app.models.models import (
-    AccessRole, AuditRule, Contract, ContractTemplate,
-    KnowledgeChunk, LLMCallLog, LookupItem, Rectification, Risk, User,
-)
-from app.services.rag.retriever import controlled_seed_scope
-from app.services.rag.revision import bump_knowledge_revision, lock_knowledge_revision
-from sqlalchemy.orm import Session
-
-
-log = get_logger("seed")
+from scripts.demo_guard import demo_session
 
 
 # ── 合同：12 份，覆盖 4 部门与多种合同类型 ──────────────────────────
@@ -233,6 +227,8 @@ _RECTIFICATIONS = [
 
 
 def seed_rectifications(db) -> int:
+    from app.models.models import Rectification
+
     added = 0
     for contract, risk, level, owner, status, created, due, note in _RECTIFICATIONS:
         exists = (
@@ -293,6 +289,8 @@ _ACCESS_ROLES = [
 
 
 def seed_rules_and_templates(db) -> tuple[int, int]:
+    from app.models.models import AuditRule, ContractTemplate
+
     import json as _json
     added_r = added_t = 0
     for name, dim, level, agent, desc, builtin in _AUDIT_RULES:
@@ -311,6 +309,8 @@ def seed_rules_and_templates(db) -> tuple[int, int]:
 
 
 def seed_access_roles(db) -> int:
+    from app.models.models import AccessRole
+
     import json as _json
     added = 0
     for key, label, perms in _ACCESS_ROLES:
@@ -349,6 +349,8 @@ _LLM_CALLS = [
 
 def seed_llm_calls(db, contract_ids: list[int]) -> int:
     """灌入 LLM 调用演示数据。contract_seq 映射到真实 contract.id，幂等判重按 contract_id+agent。"""
+    from app.models.models import LLMCallLog
+
     if not contract_ids:
         return 0
     added = 0
@@ -366,7 +368,7 @@ def seed_llm_calls(db, contract_ids: list[int]) -> int:
             continue
         db.add(LLMCallLog(
             contract_id=cid, agent=agent, provider=provider, model=model,
-            prompt_tokens=pt, completion_tokens=ct, latency_ms=lat, mode="llm",
+            prompt_tokens=pt, completion_tokens=ct, latency_ms=lat, mode="demo",
         ))
         added += 1
     db.commit()
@@ -374,7 +376,10 @@ def seed_llm_calls(db, contract_ids: list[int]) -> int:
 
 
 def _ensure_uploader(db) -> User:
-    """种子合同的 uploaded_by 挂到 legal 账号（init_db 已建）；缺失则补建。"""
+    """为显式传入的数据库补充演示 legal 账号。"""
+    from app.core.security import hash_password
+    from app.models.models import User
+
     user = db.query(User).filter(User.username == "legal").first()
     if user is None:
         user = User(
@@ -390,9 +395,13 @@ def _ensure_uploader(db) -> User:
 
 
 def seed_contracts_and_risks(db, uploader: User) -> tuple[int, int]:
+    from app.models.models import Contract, Risk
+
     added_c = added_r = 0
     for filename, ctype, dept, status in _CONTRACTS:
-        exists = db.query(Contract).filter(Contract.filename == filename).first()
+        exists = db.query(Contract).filter(
+            Contract.filename == filename, Contract.storage_path == f"storage/demo/{filename}"
+        ).first()
         if exists:
             continue
         contract = Contract(
@@ -402,6 +411,8 @@ def seed_contracts_and_risks(db, uploader: User) -> tuple[int, int]:
             department=dept,
             status=status,
             uploaded_by=uploader.id,
+            requires_review=True,
+            review_reason="合成演示占位数据，未执行机器审查",
         )
         db.add(contract)
         db.flush()  # 拿到 contract.id
@@ -414,6 +425,10 @@ def seed_contracts_and_risks(db, uploader: User) -> tuple[int, int]:
 
 
 def seed_knowledge(db) -> int:
+    from app.models.models import KnowledgeChunk
+    from app.services.rag.retriever import controlled_seed_scope
+    from app.services.rag.revision import bump_knowledge_revision, lock_knowledge_revision
+
     added = 0
     changed = False
     lock_knowledge_revision(db, write=True)
@@ -464,6 +479,8 @@ def seed_knowledge(db) -> int:
 
 def seed_lookups(db: Session) -> int:
     """预置部门和合同类型选项（幂等：按 category+value 去重）。"""
+    from app.models.models import LookupItem
+
     _DEPARTMENTS = [
         "采购中心", "销售部", "研发部", "法务部",
         "财务部", "人力资源部", "行政部", "运营部",
@@ -489,38 +506,70 @@ def seed_lookups(db: Session) -> int:
     return added
 
 
-def main() -> None:
-    init_db()  # 确保建表 + 补列 + 种子账号
-    db = SessionLocal()
-    try:
-        uploader = _ensure_uploader(db)
-        added_c, added_r = seed_contracts_and_risks(db, uploader)
-        contract_ids = [
-            c.id for c in db.query(Contract).order_by(Contract.id).all()
-            if c.filename in {fn for fn, *_ in _CONTRACTS}
-        ]
-        added_k = seed_knowledge(db)
-        added_rt = seed_rectifications(db)
-        added_rule, added_tpl = seed_rules_and_templates(db)
-        added_role = seed_access_roles(db)
-        added_llm = seed_llm_calls(db, contract_ids)
-        added_lookup = seed_lookups(db)
-        total_c = db.query(Contract).count()
-        total_r = db.query(Risk).count()
-        total_k = db.query(KnowledgeChunk).count()
-        total_rt = db.query(Rectification).count()
-        total_rule = db.query(AuditRule).count()
-        total_tpl = db.query(ContractTemplate).count()
-        total_role = db.query(AccessRole).count()
-        total_llm = db.query(LLMCallLog).count()
-        total_lookup = db.query(LookupItem).count()
-    finally:
-        db.close()
+def seed_demo_users(db) -> int:
+    """只向调用方明确提供的演示会话补齐四角色账号，保留已有密码。"""
+    from app.core.security import hash_password
+    from app.models.models import User
 
-    log.info("seed.done", added_contracts=added_c, added_risks=added_r,
-             added_knowledge=added_k, added_rectifications=added_rt,
-             added_rules=added_rule, added_templates=added_tpl,
-             added_roles=added_role, added_llm_calls=added_llm, added_lookups=added_lookup)
+    added = 0
+    for username, department in (("admin", "管理"), ("legal", "法务部"),
+                                 ("finance", "财务部"), ("business", "采购中心")):
+        if db.query(User).filter(User.username == username).first():
+            continue
+        db.add(User(username=username, password_hash=hash_password(f"{username}123"),
+                    role=username, department=department))
+        added += 1
+    db.commit()
+    return added
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="仅操作明确标记的独立演示库")
+    parser.add_argument("--demo-database", required=True, help="项目 outputs/demo/ 下的 SQLite 文件")
+    parser.add_argument("--initialize-demo", action="store_true", help="只在新路径显式创建演示库")
+    parser.add_argument("--initialize-only", action="store_true", help="仅建表、四角色演示账号与基础字典")
+    args = parser.parse_args(argv)
+    try:
+        with demo_session(args.demo_database, initialize=args.initialize_demo) as db:
+            _run_seed(db, initialize_only=args.initialize_only)
+    except ValueError as error:
+        parser.error(str(error))
+
+
+def _run_seed(db, *, initialize_only: bool) -> None:
+    from app.models.models import (
+        AccessRole, AuditRule, Contract, ContractTemplate, KnowledgeChunk,
+        LLMCallLog, LookupItem, Rectification, Risk,
+    )
+
+    added_users = seed_demo_users(db)
+    added_lookup = seed_lookups(db)
+    print("[演示库] 演示账号使用公开示例密码，仅供本机隔离演示。")
+    if initialize_only:
+        print(f"[演示库] 仅初始化：新增账号 {added_users} / 基础字典 {added_lookup}；未灌入占位合同或模拟调用。")
+        return
+    print("[警告] 即将写入合成占位合同、预置风险与模拟调用；未执行真实模型，不能作为机器成功审查或性能测量证据。")
+    uploader = _ensure_uploader(db)
+    added_c, added_r = seed_contracts_and_risks(db, uploader)
+    contract_ids = [
+        db.query(Contract).filter(Contract.filename == filename,
+                                  Contract.storage_path == f"storage/demo/{filename}").one().id
+        for filename, *_ in _CONTRACTS
+    ]
+    added_k = seed_knowledge(db)
+    added_rt = seed_rectifications(db)
+    added_rule, added_tpl = seed_rules_and_templates(db)
+    added_role = seed_access_roles(db)
+    added_llm = seed_llm_calls(db, contract_ids)
+    total_c = db.query(Contract).count()
+    total_r = db.query(Risk).count()
+    total_k = db.query(KnowledgeChunk).count()
+    total_rt = db.query(Rectification).count()
+    total_rule = db.query(AuditRule).count()
+    total_tpl = db.query(ContractTemplate).count()
+    total_role = db.query(AccessRole).count()
+    total_llm = db.query(LLMCallLog).count()
+    total_lookup = db.query(LookupItem).count()
     print(f"[seed] 新增：合同 {added_c} / 风险 {added_r} / 知识库 {added_k} / "
           f"整改 {added_rt} / 规则 {added_rule} / 模板 {added_tpl} / 权限角色 {added_role} / "
           f"LLM调用 {added_llm} / 下拉配置 {added_lookup}")

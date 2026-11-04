@@ -1,7 +1,7 @@
 """数据库会话与 ORM 基类。"""
 from collections.abc import Generator
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import DeclarativeBase, sessionmaker, Session
 
 from app.core.config import settings
@@ -14,6 +14,26 @@ engine = create_engine(
     echo=settings.DEBUG,
     connect_args=_connect_args,
 )
+
+
+def _enable_sqlite_foreign_keys(dbapi_connection, _connection_record) -> None:
+    """每个SQLite连接都启用外键，不修改表结构或存量业务记录。"""
+    has_autocommit = hasattr(dbapi_connection, "autocommit")
+    previous_autocommit = getattr(dbapi_connection, "autocommit", None)
+    if has_autocommit:
+        dbapi_connection.autocommit = True
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute("PRAGMA foreign_keys=ON")
+    finally:
+        cursor.close()
+        if has_autocommit:
+            dbapi_connection.autocommit = previous_autocommit
+
+
+if engine.dialect.name == "sqlite":
+    event.listen(engine, "connect", _enable_sqlite_foreign_keys)
+
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
 
