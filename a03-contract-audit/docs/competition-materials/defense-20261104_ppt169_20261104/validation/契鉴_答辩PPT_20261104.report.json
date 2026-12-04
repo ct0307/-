@@ -1,0 +1,296 @@
+{
+  "schema": "ppt-master.pptx-postflight-report.v1",
+  "status": "passed",
+  "output": {
+    "path": "C:\\Users\\chentao\\Desktop\\浙江省外包赛\\a03-contract-audit\\docs\\competition-materials\\defense-20261104_ppt169_20261104\\exports\\契鉴_答辩PPT_20261104.pptx",
+    "bytes": 394062
+  },
+  "source": {
+    "svg_slide_count": 20,
+    "layout_definition_count": 0,
+    "fingerprint": {
+      "algorithm": "sha256",
+      "digest": "deb3aaad327782107f117d09422704f1c4d92389e39fd0c4649114d96a105a51",
+      "file_count": 20,
+      "files": [
+        {
+          "file": "01_契鉴.svg",
+          "sha256": "a96d1819d28edd207c6e74fcd4e18a9fc2c40f316ade8d995bd6f1b0af4bb877"
+        },
+        {
+          "file": "02_付款冲突.svg",
+          "sha256": "4ffc72e61047f6350ed2ee52daf8e037bab6bc063463e2c5f0825765261063f8"
+        },
+        {
+          "file": "03_方案全景.svg",
+          "sha256": "6a17c91f567f8c472f27f4cd707c82993708b9d4674836101b4069948922f7fa"
+        },
+        {
+          "file": "04_演示入口.svg",
+          "sha256": "03b401f56dac0c578a92744a9021bb8c9d434ea06d4e601946f7569687f472ce"
+        },
+        {
+          "file": "05_法财交接.svg",
+          "sha256": "e5b73df49927138e7b30ed80b7995a9c1158ed2982974e792762cd3d709722f1"
+        },
+        {
+          "file": "06_证据核验.svg",
+          "sha256": "14f34947b5131b98ed28744a07a6121a04b80fd21bf2bcde41e0ab825a896ab8"
+        },
+        {
+          "file": "07_报表闭环.svg",
+          "sha256": "0790f00fd8ecd5b5ec6deb5dff3146b0fd721602c516ee59cf87c14515f4ed17"
+        },
+        {
+          "file": "08_技术架构.svg",
+          "sha256": "056485d39e74df8d9db210d491fb3f58fd5e80e079ed572d63daa319c0c6142c"
+        },
+        {
+          "file": "09_验收证据.svg",
+          "sha256": "eb8578ef38cf8a83e7bc0e748942e77fc32bfa153a563b134d80675be955578a"
+        },
+        {
+          "file": "10_赛题对照.svg",
+          "sha256": "0e1bebd1e8ef1a196ffca8aabd5369b0668853ce71414a235d488de7b803db44"
+        },
+        {
+          "file": "11_机制创新.svg",
+          "sha256": "7d845edf4c9460c34be6c2c7d08acb8c42c2a558e89bea09bdc03b2437d38d60"
+        },
+        {
+          "file": "12_应用路径.svg",
+          "sha256": "a19643e974f54039ac7f23d878d687b0a5a0378a990272b3aec1a6d56cff47a7"
+        },
+        {
+          "file": "13_团队.svg",
+          "sha256": "67897fa0cfbbc1e35c703bda4e1ed6a987974205e12a722597e9f1ba050d6900"
+        },
+        {
+          "file": "14_收束.svg",
+          "sha256": "bbf9293af003d49ff2f4093b974540501348a70fb753ba437b912af7d164d066"
+        },
+        {
+          "file": "15_要素评测.svg",
+          "sha256": "e1581344e55f6d25ede8b8ed14d039a804696c021472f0c38abaed2ce7ea3266"
+        },
+        {
+          "file": "16_批审口径.svg",
+          "sha256": "af8f175f73a93f0765fa526176c3ed54dbbbb9655bbdfac181b29324dde3f5ca"
+        },
+        {
+          "file": "17_人工门禁.svg",
+          "sha256": "b21ee0eec7dbfc7c34eb8193dfa143fa20c456f1a18c08a1d2612d45ba3fe096"
+        },
+        {
+          "file": "18_异常与回归.svg",
+          "sha256": "adebab8022bbd027251b1127e4853bb5d475896ee69f4301a92575cbb584a4db"
+        },
+        {
+          "file": "19_演示备用.svg",
+          "sha256": "10a271be66ec5dd43baaa76987e913884d6dd16910dce1e2d621c35685628147"
+        },
+        {
+          "file": "20_追问索引.svg",
+          "sha256": "1c186c854f269b1900300ddf4f4f56de84a9eb9e1f1c3470a625d3a6b12a8604"
+        }
+      ]
+    },
+    "authoring_roundtrip": null
+  },
+  "package": {
+    "zip_integrity": "passed",
+    "corrupt_member": null,
+    "slides": 20,
+    "notes": 20,
+    "masters": 1,
+    "layouts": 1
+  },
+  "checks": {
+    "zip_integrity": "passed",
+    "slide_count": "passed",
+    "internal_relationships": "enforced-at-build",
+    "structured_package": "not-applicable",
+    "transitions": "enforced-at-build",
+    "animations": "enforced-at-build",
+    "project_svg_contract": "enforced-at-build",
+    "compatibility_normalization": "not-applicable",
+    "authoring_roundtrip": "not-applicable",
+    "quality_gate": "passed",
+    "quality_warnings": "passed",
+    "template_tokens": "passed",
+    "external_images": "passed",
+    "font_portability": "passed"
+  },
+  "quality": {
+    "status": "loaded",
+    "path": "C:\\Users\\chentao\\Desktop\\浙江省外包赛\\a03-contract-audit\\docs\\competition-materials\\defense-20261104_ppt169_20261104\\validation\\svg_quality_report.json",
+    "schema": "ppt-master.svg-quality-report.v1",
+    "stage": "final",
+    "source_match": "passed",
+    "source_fingerprint": {
+      "algorithm": "sha256",
+      "digest": "deb3aaad327782107f117d09422704f1c4d92389e39fd0c4649114d96a105a51",
+      "file_count": 20,
+      "files": [
+        {
+          "file": "01_契鉴.svg",
+          "sha256": "a96d1819d28edd207c6e74fcd4e18a9fc2c40f316ade8d995bd6f1b0af4bb877"
+        },
+        {
+          "file": "02_付款冲突.svg",
+          "sha256": "4ffc72e61047f6350ed2ee52daf8e037bab6bc063463e2c5f0825765261063f8"
+        },
+        {
+          "file": "03_方案全景.svg",
+          "sha256": "6a17c91f567f8c472f27f4cd707c82993708b9d4674836101b4069948922f7fa"
+        },
+        {
+          "file": "04_演示入口.svg",
+          "sha256": "03b401f56dac0c578a92744a9021bb8c9d434ea06d4e601946f7569687f472ce"
+        },
+        {
+          "file": "05_法财交接.svg",
+          "sha256": "e5b73df49927138e7b30ed80b7995a9c1158ed2982974e792762cd3d709722f1"
+        },
+        {
+          "file": "06_证据核验.svg",
+          "sha256": "14f34947b5131b98ed28744a07a6121a04b80fd21bf2bcde41e0ab825a896ab8"
+        },
+        {
+          "file": "07_报表闭环.svg",
+          "sha256": "0790f00fd8ecd5b5ec6deb5dff3146b0fd721602c516ee59cf87c14515f4ed17"
+        },
+        {
+          "file": "08_技术架构.svg",
+          "sha256": "056485d39e74df8d9db210d491fb3f58fd5e80e079ed572d63daa319c0c6142c"
+        },
+        {
+          "file": "09_验收证据.svg",
+          "sha256": "eb8578ef38cf8a83e7bc0e748942e77fc32bfa153a563b134d80675be955578a"
+        },
+        {
+          "file": "10_赛题对照.svg",
+          "sha256": "0e1bebd1e8ef1a196ffca8aabd5369b0668853ce71414a235d488de7b803db44"
+        },
+        {
+          "file": "11_机制创新.svg",
+          "sha256": "7d845edf4c9460c34be6c2c7d08acb8c42c2a558e89bea09bdc03b2437d38d60"
+        },
+        {
+          "file": "12_应用路径.svg",
+          "sha256": "a19643e974f54039ac7f23d878d687b0a5a0378a990272b3aec1a6d56cff47a7"
+        },
+        {
+          "file": "13_团队.svg",
+          "sha256": "67897fa0cfbbc1e35c703bda4e1ed6a987974205e12a722597e9f1ba050d6900"
+        },
+        {
+          "file": "14_收束.svg",
+          "sha256": "bbf9293af003d49ff2f4093b974540501348a70fb753ba437b912af7d164d066"
+        },
+        {
+          "file": "15_要素评测.svg",
+          "sha256": "e1581344e55f6d25ede8b8ed14d039a804696c021472f0c38abaed2ce7ea3266"
+        },
+        {
+          "file": "16_批审口径.svg",
+          "sha256": "af8f175f73a93f0765fa526176c3ed54dbbbb9655bbdfac181b29324dde3f5ca"
+        },
+        {
+          "file": "17_人工门禁.svg",
+          "sha256": "b21ee0eec7dbfc7c34eb8193dfa143fa20c456f1a18c08a1d2612d45ba3fe096"
+        },
+        {
+          "file": "18_异常与回归.svg",
+          "sha256": "adebab8022bbd027251b1127e4853bb5d475896ee69f4301a92575cbb584a4db"
+        },
+        {
+          "file": "19_演示备用.svg",
+          "sha256": "10a271be66ec5dd43baaa76987e913884d6dd16910dce1e2d621c35685628147"
+        },
+        {
+          "file": "20_追问索引.svg",
+          "sha256": "1c186c854f269b1900300ddf4f4f56de84a9eb9e1f1c3470a625d3a6b12a8604"
+        }
+      ]
+    },
+    "summary": {
+      "total": 20,
+      "passed": 20,
+      "warnings": 0,
+      "errors": 0
+    },
+    "categories": {
+      "blocking": {
+        "count": 0,
+        "issues": []
+      },
+      "introduced": {
+        "count": 0,
+        "issues": []
+      },
+      "inherited": {
+        "count": 0,
+        "issues": []
+      },
+      "source-import": {
+        "count": 0,
+        "summary": {
+          "warning_count": 0,
+          "by_code": {}
+        }
+      }
+    }
+  },
+  "resources": {
+    "unresolved_template_tokens": [],
+    "fonts": {
+      "stacks": [
+        "Consolas",
+        "Microsoft YaHei",
+        "SimSun"
+      ],
+      "generic_only_stacks": [],
+      "unsafe_exported_faces": []
+    },
+    "images": {
+      "data_uri": 0,
+      "local": 5,
+      "external": 0,
+      "external_references": []
+    }
+  },
+  "export_policy": {
+    "project_svg_contract": "strict",
+    "dangerous_normalization_count": 0
+  },
+  "deck_motion": {
+    "transition": {
+      "effect": null,
+      "effect_options": {},
+      "duration": 0.4,
+      "auto_advance": null,
+      "sound": null
+    },
+    "animation": {
+      "effect": "none",
+      "effect_request": null,
+      "duration": 0.4,
+      "stagger": 0.5,
+      "trigger": "after-previous"
+    },
+    "cli_overrides": {
+      "transition": false,
+      "transition_duration": false,
+      "auto_advance": false,
+      "transition_sound": false,
+      "animation": false,
+      "animation_duration": false,
+      "animation_stagger": false,
+      "animation_trigger": false
+    },
+    "narration_timings": false
+  },
+  "backup_path": null,
+  "conversion_trace_path": null
+}

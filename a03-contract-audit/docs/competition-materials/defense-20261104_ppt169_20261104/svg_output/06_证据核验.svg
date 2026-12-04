@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" font-family="Microsoft YaHei" font-size="28" data-pptx-page-role="content">
+<rect id="background" width="1280" height="720" fill="#F4F2EB" data-pptx-role="background"/>
+<g id="header" data-pptx-bounds="56 29 1168 111"><text x="56" y="53" font-size="16" fill="#5F706A">关键机制 / 05</text><text x="56" y="119" font-family="SimSun" font-size="46" fill="#0B332E">找到原文以后，还要逐层核验</text></g>
+<g id="screenshot" data-pptx-bounds="56 192 832 468"><image href="../images/risk-evidence.jpg" x="56" y="192" width="832" height="468" preserveAspectRatio="xMidYMid meet"/></g>
+<g id="states" data-pptx-bounds="924 185 300 400" fill="#183D36"><text x="924" y="218" font-size="24">01  原文定位</text><text x="924" y="253" font-size="20" fill="#5F706A">已定位，可回到合同</text><text x="924" y="320" font-size="24">02  检索资料</text><text x="924" y="355" font-size="20" fill="#B65C47">无可回读资料</text><text x="924" y="422" font-size="24">03  支持关系</text><text x="924" y="457" font-size="20" fill="#B65C47">待核验</text><text x="924" y="524" font-size="24">04  人工处理</text><text x="924" y="559" font-size="20" fill="#5F706A">待处理，独立记录</text></g>
+<g id="boundary" data-pptx-bounds="924 597 300 70"><text x="924" y="620" font-size="20" fill="#0B332E"><tspan x="924" dy="0">专业法源支持尚未闭环</tspan><tspan x="924" dy="32">不自动形成法律确认</tspan></text></g>
+<g id="footer" data-pptx-bounds="56 670 1168 32" fill="#5F706A" font-size="16"><text x="56" y="692">本机真实界面 · 合成合同C182 / R563 · 会前审查记录</text><text x="1224" y="692" text-anchor="end">06</text></g>
+</svg>

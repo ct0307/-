@@ -1,0 +1,1384 @@
+{
+  "schema": "ppt-master.svg-quality-report.v1",
+  "stage": "final",
+  "target": "C:\\Users\\chentao\\Desktop\\浙江省外包赛\\a03-contract-audit\\docs\\competition-materials\\defense-20261104_ppt169_20261104",
+  "source_fingerprint": {
+    "algorithm": "sha256",
+    "digest": "deb3aaad327782107f117d09422704f1c4d92389e39fd0c4649114d96a105a51",
+    "file_count": 20,
+    "files": [
+      {
+        "file": "01_契鉴.svg",
+        "sha256": "a96d1819d28edd207c6e74fcd4e18a9fc2c40f316ade8d995bd6f1b0af4bb877"
+      },
+      {
+        "file": "02_付款冲突.svg",
+        "sha256": "4ffc72e61047f6350ed2ee52daf8e037bab6bc063463e2c5f0825765261063f8"
+      },
+      {
+        "file": "03_方案全景.svg",
+        "sha256": "6a17c91f567f8c472f27f4cd707c82993708b9d4674836101b4069948922f7fa"
+      },
+      {
+        "file": "04_演示入口.svg",
+        "sha256": "03b401f56dac0c578a92744a9021bb8c9d434ea06d4e601946f7569687f472ce"
+      },
+      {
+        "file": "05_法财交接.svg",
+        "sha256": "e5b73df49927138e7b30ed80b7995a9c1158ed2982974e792762cd3d709722f1"
+      },
+      {
+        "file": "06_证据核验.svg",
+        "sha256": "14f34947b5131b98ed28744a07a6121a04b80fd21bf2bcde41e0ab825a896ab8"
+      },
+      {
+        "file": "07_报表闭环.svg",
+        "sha256": "0790f00fd8ecd5b5ec6deb5dff3146b0fd721602c516ee59cf87c14515f4ed17"
+      },
+      {
+        "file": "08_技术架构.svg",
+        "sha256": "056485d39e74df8d9db210d491fb3f58fd5e80e079ed572d63daa319c0c6142c"
+      },
+      {
+        "file": "09_验收证据.svg",
+        "sha256": "eb8578ef38cf8a83e7bc0e748942e77fc32bfa153a563b134d80675be955578a"
+      },
+      {
+        "file": "10_赛题对照.svg",
+        "sha256": "0e1bebd1e8ef1a196ffca8aabd5369b0668853ce71414a235d488de7b803db44"
+      },
+      {
+        "file": "11_机制创新.svg",
+        "sha256": "7d845edf4c9460c34be6c2c7d08acb8c42c2a558e89bea09bdc03b2437d38d60"
+      },
+      {
+        "file": "12_应用路径.svg",
+        "sha256": "a19643e974f54039ac7f23d878d687b0a5a0378a990272b3aec1a6d56cff47a7"
+      },
+      {
+        "file": "13_团队.svg",
+        "sha256": "67897fa0cfbbc1e35c703bda4e1ed6a987974205e12a722597e9f1ba050d6900"
+      },
+      {
+        "file": "14_收束.svg",
+        "sha256": "bbf9293af003d49ff2f4093b974540501348a70fb753ba437b912af7d164d066"
+      },
+      {
+        "file": "15_要素评测.svg",
+        "sha256": "e1581344e55f6d25ede8b8ed14d039a804696c021472f0c38abaed2ce7ea3266"
+      },
+      {
+        "file": "16_批审口径.svg",
+        "sha256": "af8f175f73a93f0765fa526176c3ed54dbbbb9655bbdfac181b29324dde3f5ca"
+      },
+      {
+        "file": "17_人工门禁.svg",
+        "sha256": "b21ee0eec7dbfc7c34eb8193dfa143fa20c456f1a18c08a1d2612d45ba3fe096"
+      },
+      {
+        "file": "18_异常与回归.svg",
+        "sha256": "adebab8022bbd027251b1127e4853bb5d475896ee69f4301a92575cbb584a4db"
+      },
+      {
+        "file": "19_演示备用.svg",
+        "sha256": "10a271be66ec5dd43baaa76987e913884d6dd16910dce1e2d621c35685628147"
+      },
+      {
+        "file": "20_追问索引.svg",
+        "sha256": "1c186c854f269b1900300ddf4f4f56de84a9eb9e1f1c3470a625d3a6b12a8604"
+      }
+    ]
+  },
+  "summary": {
+    "total": 20,
+    "passed": 20,
+    "warnings": 0,
+    "errors": 0
+  },
+  "issue_types": {},
+  "categories": {
+    "blocking": {
+      "count": 0,
+      "issues": []
+    },
+    "introduced": {
+      "count": 0,
+      "issues": []
+    },
+    "inherited": {
+      "count": 0,
+      "issues": []
+    },
+    "source-import": {
+      "count": 0,
+      "summary": {
+        "warning_count": 0,
+        "by_code": {}
+      }
+    }
+  },
+  "drift": {
+    "colors": {},
+    "fonts": {},
+    "sizes": {}
+  },
+  "carrier_receipt": {
+    "scope": "informational-not-a-quota",
+    "pages": 20,
+    "totals": {
+      "text_elements": 265,
+      "image_placements": 5,
+      "icons": 0,
+      "svg_geometry_elements": 53,
+      "preset_shapes": 1,
+      "page_frame_elements": 20,
+      "marker_uses": 0,
+      "inline_emphasis_runs": 0,
+      "gradient_uses": 0,
+      "filter_uses": 0,
+      "text_effects": 0
+    },
+    "pages_with": {
+      "images": 5,
+      "icons": 0,
+      "presets": 1,
+      "charts": 0,
+      "tables": 0,
+      "formulas": 0,
+      "inline_emphasis_runs": 0,
+      "gradient_uses": 0,
+      "filter_uses": 0,
+      "text_effects": 0
+    },
+    "geometry_elements": {
+      "circle": 9,
+      "ellipse": 0,
+      "line": 6,
+      "path": 0,
+      "polygon": 0,
+      "polyline": 0,
+      "rect": 38
+    },
+    "preset_names": {
+      "foldedCorner": 1
+    },
+    "native_objects": {
+      "chart": 0,
+      "formula_block": 0,
+      "formula_inline": 0,
+      "other": 0,
+      "table": 0
+    },
+    "image_page_max_frame_share_range": [
+      0.4225,
+      0.4727
+    ]
+  },
+  "project_issues": {
+    "template": [],
+    "animation": [],
+    "illustration": [],
+    "communication_trace": [],
+    "pptx_structure": []
+  },
+  "files": [
+    {
+      "file": "01_契鉴.svg",
+      "path": "C:\\Users\\chentao\\Desktop\\浙江省外包赛\\a03-contract-audit\\docs\\competition-materials\\defense-20261104_ppt169_20261104\\svg_output\\01_契鉴.svg",
+      "exists": true,
+      "errors": [],
+      "warnings": [],
+      "info": {
+        "viewbox": "0 0 1280 720",
+        "carrier_receipt": {
+          "text_elements": 13,
+          "images": {
+            "placements": 0,
+            "files": [],
+            "max_frame_share": 0.0
+          },
+          "icons": 0,
+          "effects": {
+            "inline_emphasis_runs": 0,
+            "gradient_uses": 0,
+            "filter_uses": 0,
+            "text_effects": 0
+          },
+          "geometry": {
+            "svg_elements": {
+              "rect": 2,
+              "circle": 0,
+              "ellipse": 0,
+              "line": 1,
+              "polyline": 0,
+              "polygon": 0,
+              "path": 0
+            },
+            "preset_shapes": 1,
+            "preset_names": {
+              "foldedCorner": 1
+            },
+            "page_frame_elements": 1,
+            "marker_uses": {
+              "start": 0,
+              "mid": 0,
+              "end": 0
+            }
+          },
+          "native_objects": {
+            "chart": 0,
+            "table": 0,
+            "formula_block": 0,
+            "formula_inline": 0,
+            "other": 0
+          }
+        },
+        "fonts": [
+          "Microsoft YaHei",
+          "SimSun"
+        ],
+        "text_elements": 13,
+        "tspan_elements": 0
+      },
+      "passed": true,
+      "source_sha256": "a96d1819d28edd207c6e74fcd4e18a9fc2c40f316ade8d995bd6f1b0af4bb877"
+    },
+    {
+      "file": "02_付款冲突.svg",
+      "path": "C:\\Users\\chentao\\Desktop\\浙江省外包赛\\a03-contract-audit\\docs\\competition-materials\\defense-20261104_ppt169_20261104\\svg_output\\02_付款冲突.svg",
+      "exists": true,
+      "errors": [],
+      "warnings": [],
+      "info": {
+        "viewbox": "0 0 1280 720",
+        "carrier_receipt": {
+          "text_elements": 14,
+          "images": {
+            "placements": 0,
+            "files": [],
+            "max_frame_share": 0.0
+          },
+          "icons": 0,
+          "effects": {
+            "inline_emphasis_runs": 0,
+            "gradient_uses": 0,
+            "filter_uses": 0,
+            "text_effects": 0
+          },
+          "geometry": {
+            "svg_elements": {
+              "rect": 3,
+              "circle": 1,
+              "ellipse": 0,
+              "line": 1,
+              "polyline": 0,
+              "polygon": 0,
+              "path": 0
+            },
+            "preset_shapes": 0,
+            "preset_names": {},
+            "page_frame_elements": 1,
+            "marker_uses": {
+              "start": 0,
+              "mid": 0,
+              "end": 0
+            }
+          },
+          "native_objects": {
+            "chart": 0,
+            "table": 0,
+            "formula_block": 0,
+            "formula_inline": 0,
+            "other": 0
+          }
+        },
+        "fonts": [
+          "Consolas",
+          "Microsoft YaHei",
+          "SimSun"
+        ],
+        "text_elements": 14,
+        "tspan_elements": 2
+      },
+      "passed": true,
+      "source_sha256": "4ffc72e61047f6350ed2ee52daf8e037bab6bc063463e2c5f0825765261063f8"
+    },
+    {
+      "file": "03_方案全景.svg",
+      "path": "C:\\Users\\chentao\\Desktop\\浙江省外包赛\\a03-contract-audit\\docs\\competition-materials\\defense-20261104_ppt169_20261104\\svg_output\\03_方案全景.svg",
+      "exists": true,
+      "errors": [],
+      "warnings": [],
+      "info": {
+        "viewbox": "0 0 1280 720",
+        "carrier_receipt": {
+          "text_elements": 22,
+          "images": {
+            "placements": 0,
+            "files": [],
+            "max_frame_share": 0.0
+          },
+          "icons": 0,
+          "effects": {
+            "inline_emphasis_runs": 0,
+            "gradient_uses": 0,
+            "filter_uses": 0,
+            "text_effects": 0
+          },
+          "geometry": {
+            "svg_elements": {
+              "rect": 2,
+              "circle": 5,
+              "ellipse": 0,
+              "line": 1,
+              "polyline": 0,
+              "polygon": 0,
+              "path": 0
+            },
+            "preset_shapes": 0,
+            "preset_names": {},
+            "page_frame_elements": 1,
+            "marker_uses": {
+              "start": 0,
+              "mid": 0,
+              "end": 0
+            }
+          },
+          "native_objects": {
+            "chart": 0,
+            "table": 0,
+            "formula_block": 0,
+            "formula_inline": 0,
+            "other": 0
+          }
+        },
+        "fonts": [
+          "Microsoft YaHei",
+          "SimSun"
+        ],
+        "text_elements": 22,
+        "tspan_elements": 2
+      },
+      "passed": true,
+      "source_sha256": "6a17c91f567f8c472f27f4cd707c82993708b9d4674836101b4069948922f7fa"
+    },
+    {
+      "file": "04_演示入口.svg",
+      "path": "C:\\Users\\chentao\\Desktop\\浙江省外包赛\\a03-contract-audit\\docs\\competition-materials\\defense-20261104_ppt169_20261104\\svg_output\\04_演示入口.svg",
+      "exists": true,
+      "errors": [],
+      "warnings": [],
+      "info": {
+        "viewbox": "0 0 1280 720",
+        "carrier_receipt": {
+          "text_elements": 10,
+          "images": {
+            "placements": 1,
+            "files": [
+              "audit-results.jpg"
+            ],
+            "max_frame_share": 0.4727
+          },
+          "icons": 0,
+          "effects": {
+            "inline_emphasis_runs": 0,
+            "gradient_uses": 0,
+            "filter_uses": 0,
+            "text_effects": 0
+          },
+          "geometry": {
+            "svg_elements": {
+              "rect": 1,
+              "circle": 0,
+              "ellipse": 0,
+              "line": 0,
+              "polyline": 0,
+              "polygon": 0,
+              "path": 0
+            },
+            "preset_shapes": 0,
+            "preset_names": {},
+            "page_frame_elements": 1,
+            "marker_uses": {
+              "start": 0,
+              "mid": 0,
+              "end": 0
+            }
+          },
+          "native_objects": {
+            "chart": 0,
+            "table": 0,
+            "formula_block": 0,
+            "formula_inline": 0,
+            "other": 0
+          }
+        },
+        "fonts": [
+          "Consolas",
+          "Microsoft YaHei",
+          "SimSun"
+        ],
+        "text_elements": 10,
+        "tspan_elements": 2
+      },
+      "passed": true,
+      "source_sha256": "03b401f56dac0c578a92744a9021bb8c9d434ea06d4e601946f7569687f472ce"
+    },
+    {
+      "file": "05_法财交接.svg",
+      "path": "C:\\Users\\chentao\\Desktop\\浙江省外包赛\\a03-contract-audit\\docs\\competition-materials\\defense-20261104_ppt169_20261104\\svg_output\\05_法财交接.svg",
+      "exists": true,
+      "errors": [],
+      "warnings": [],
+      "info": {
+        "viewbox": "0 0 1280 720",
+        "carrier_receipt": {
+          "text_elements": 15,
+          "images": {
+            "placements": 0,
+            "files": [],
+            "max_frame_share": 0.0
+          },
+          "icons": 0,
+          "effects": {
+            "inline_emphasis_runs": 0,
+            "gradient_uses": 0,
+            "filter_uses": 0,
+            "text_effects": 0
+          },
+          "geometry": {
+            "svg_elements": {
+              "rect": 2,
+              "circle": 0,
+              "ellipse": 0,
+              "line": 2,
+              "polyline": 0,
+              "polygon": 0,
+              "path": 0
+            },
+            "preset_shapes": 0,
+            "preset_names": {},
+            "page_frame_elements": 1,
+            "marker_uses": {
+              "start": 0,
+              "mid": 0,
+              "end": 0
+            }
+          },
+          "native_objects": {
+            "chart": 0,
+            "table": 0,
+            "formula_block": 0,
+            "formula_inline": 0,
+            "other": 0
+          }
+        },
+        "fonts": [
+          "Microsoft YaHei",
+          "SimSun"
+        ],
+        "text_elements": 15,
+        "tspan_elements": 6
+      },
+      "passed": true,
+      "source_sha256": "e5b73df49927138e7b30ed80b7995a9c1158ed2982974e792762cd3d709722f1"
+    },
+    {
+      "file": "06_证据核验.svg",
+      "path": "C:\\Users\\chentao\\Desktop\\浙江省外包赛\\a03-contract-audit\\docs\\competition-materials\\defense-20261104_ppt169_20261104\\svg_output\\06_证据核验.svg",
+      "exists": true,
+      "errors": [],
+      "warnings": [],
+      "info": {
+        "viewbox": "0 0 1280 720",
+        "carrier_receipt": {
+          "text_elements": 13,
+          "images": {
+            "placements": 1,
+            "files": [
+              "risk-evidence.jpg"
+            ],
+            "max_frame_share": 0.4225
+          },
+          "icons": 0,
+          "effects": {
+            "inline_emphasis_runs": 0,
+            "gradient_uses": 0,
+            "filter_uses": 0,
+            "text_effects": 0
+          },
+          "geometry": {
+            "svg_elements": {
+              "rect": 1,
+              "circle": 0,
+              "ellipse": 0,
+              "line": 0,
+              "polyline": 0,
+              "polygon": 0,
+              "path": 0
+            },
+            "preset_shapes": 0,
+            "preset_names": {},
+            "page_frame_elements": 1,
+            "marker_uses": {
+              "start": 0,
+              "mid": 0,
+              "end": 0
+            }
+          },
+          "native_objects": {
+            "chart": 0,
+            "table": 0,
+            "formula_block": 0,
+            "formula_inline": 0,
+            "other": 0
+          }
+        },
+        "fonts": [
+          "Microsoft YaHei",
+          "SimSun"
+        ],
+        "text_elements": 13,
+        "tspan_elements": 2
+      },
+      "passed": true,
+      "source_sha256": "14f34947b5131b98ed28744a07a6121a04b80fd21bf2bcde41e0ab825a896ab8"
+    },
+    {
+      "file": "07_报表闭环.svg",
+      "path": "C:\\Users\\chentao\\Desktop\\浙江省外包赛\\a03-contract-audit\\docs\\competition-materials\\defense-20261104_ppt169_20261104\\svg_output\\07_报表闭环.svg",
+      "exists": true,
+      "errors": [],
+      "warnings": [],
+      "info": {
+        "viewbox": "0 0 1280 720",
+        "carrier_receipt": {
+          "text_elements": 11,
+          "images": {
+            "placements": 1,
+            "files": [
+              "reports.jpg"
+            ],
+            "max_frame_share": 0.4556
+          },
+          "icons": 0,
+          "effects": {
+            "inline_emphasis_runs": 0,
+            "gradient_uses": 0,
+            "filter_uses": 0,
+            "text_effects": 0
+          },
+          "geometry": {
+            "svg_elements": {
+              "rect": 1,
+              "circle": 0,
+              "ellipse": 0,
+              "line": 0,
+              "polyline": 0,
+              "polygon": 0,
+              "path": 0
+            },
+            "preset_shapes": 0,
+            "preset_names": {},
+            "page_frame_elements": 1,
+            "marker_uses": {
+              "start": 0,
+              "mid": 0,
+              "end": 0
+            }
+          },
+          "native_objects": {
+            "chart": 0,
+            "table": 0,
+            "formula_block": 0,
+            "formula_inline": 0,
+            "other": 0
+          }
+        },
+        "fonts": [
+          "Microsoft YaHei",
+          "SimSun"
+        ],
+        "text_elements": 11,
+        "tspan_elements": 5
+      },
+      "passed": true,
+      "source_sha256": "0790f00fd8ecd5b5ec6deb5dff3146b0fd721602c516ee59cf87c14515f4ed17"
+    },
+    {
+      "file": "08_技术架构.svg",
+      "path": "C:\\Users\\chentao\\Desktop\\浙江省外包赛\\a03-contract-audit\\docs\\competition-materials\\defense-20261104_ppt169_20261104\\svg_output\\08_技术架构.svg",
+      "exists": true,
+      "errors": [],
+      "warnings": [],
+      "info": {
+        "viewbox": "0 0 1280 720",
+        "carrier_receipt": {
+          "text_elements": 16,
+          "images": {
+            "placements": 0,
+            "files": [],
+            "max_frame_share": 0.0
+          },
+          "icons": 0,
+          "effects": {
+            "inline_emphasis_runs": 0,
+            "gradient_uses": 0,
+            "filter_uses": 0,
+            "text_effects": 0
+          },
+          "geometry": {
+            "svg_elements": {
+              "rect": 5,
+              "circle": 0,
+              "ellipse": 0,
+              "line": 0,
+              "polyline": 0,
+              "polygon": 0,
+              "path": 0
+            },
+            "preset_shapes": 0,
+            "preset_names": {},
+            "page_frame_elements": 1,
+            "marker_uses": {
+              "start": 0,
+              "mid": 0,
+              "end": 0
+            }
+          },
+          "native_objects": {
+            "chart": 0,
+            "table": 0,
+            "formula_block": 0,
+            "formula_inline": 0,
+            "other": 0
+          }
+        },
+        "fonts": [
+          "Microsoft YaHei",
+          "SimSun"
+        ],
+        "text_elements": 16,
+        "tspan_elements": 0
+      },
+      "passed": true,
+      "source_sha256": "056485d39e74df8d9db210d491fb3f58fd5e80e079ed572d63daa319c0c6142c"
+    },
+    {
+      "file": "09_验收证据.svg",
+      "path": "C:\\Users\\chentao\\Desktop\\浙江省外包赛\\a03-contract-audit\\docs\\competition-materials\\defense-20261104_ppt169_20261104\\svg_output\\09_验收证据.svg",
+      "exists": true,
+      "errors": [],
+      "warnings": [],
+      "info": {
+        "viewbox": "0 0 1280 720",
+        "carrier_receipt": {
+          "text_elements": 17,
+          "images": {
+            "placements": 0,
+            "files": [],
+            "max_frame_share": 0.0
+          },
+          "icons": 0,
+          "effects": {
+            "inline_emphasis_runs": 0,
+            "gradient_uses": 0,
+            "filter_uses": 0,
+            "text_effects": 0
+          },
+          "geometry": {
+            "svg_elements": {
+              "rect": 1,
+              "circle": 0,
+              "ellipse": 0,
+              "line": 0,
+              "polyline": 0,
+              "polygon": 0,
+              "path": 0
+            },
+            "preset_shapes": 0,
+            "preset_names": {},
+            "page_frame_elements": 1,
+            "marker_uses": {
+              "start": 0,
+              "mid": 0,
+              "end": 0
+            }
+          },
+          "native_objects": {
+            "chart": 0,
+            "table": 0,
+            "formula_block": 0,
+            "formula_inline": 0,
+            "other": 0
+          }
+        },
+        "fonts": [
+          "Consolas",
+          "Microsoft YaHei",
+          "SimSun"
+        ],
+        "text_elements": 17,
+        "tspan_elements": 9
+      },
+      "passed": true,
+      "source_sha256": "eb8578ef38cf8a83e7bc0e748942e77fc32bfa153a563b134d80675be955578a"
+    },
+    {
+      "file": "10_赛题对照.svg",
+      "path": "C:\\Users\\chentao\\Desktop\\浙江省外包赛\\a03-contract-audit\\docs\\competition-materials\\defense-20261104_ppt169_20261104\\svg_output\\10_赛题对照.svg",
+      "exists": true,
+      "errors": [],
+      "warnings": [],
+      "info": {
+        "viewbox": "0 0 1280 720",
+        "carrier_receipt": {
+          "text_elements": 9,
+          "images": {
+            "placements": 0,
+            "files": [],
+            "max_frame_share": 0.0
+          },
+          "icons": 0,
+          "effects": {
+            "inline_emphasis_runs": 0,
+            "gradient_uses": 0,
+            "filter_uses": 0,
+            "text_effects": 0
+          },
+          "geometry": {
+            "svg_elements": {
+              "rect": 3,
+              "circle": 0,
+              "ellipse": 0,
+              "line": 0,
+              "polyline": 0,
+              "polygon": 0,
+              "path": 0
+            },
+            "preset_shapes": 0,
+            "preset_names": {},
+            "page_frame_elements": 1,
+            "marker_uses": {
+              "start": 0,
+              "mid": 0,
+              "end": 0
+            }
+          },
+          "native_objects": {
+            "chart": 0,
+            "table": 0,
+            "formula_block": 0,
+            "formula_inline": 0,
+            "other": 0
+          }
+        },
+        "fonts": [
+          "Microsoft YaHei",
+          "SimSun"
+        ],
+        "text_elements": 9,
+        "tspan_elements": 10
+      },
+      "passed": true,
+      "source_sha256": "0e1bebd1e8ef1a196ffca8aabd5369b0668853ce71414a235d488de7b803db44"
+    },
+    {
+      "file": "11_机制创新.svg",
+      "path": "C:\\Users\\chentao\\Desktop\\浙江省外包赛\\a03-contract-audit\\docs\\competition-materials\\defense-20261104_ppt169_20261104\\svg_output\\11_机制创新.svg",
+      "exists": true,
+      "errors": [],
+      "warnings": [],
+      "info": {
+        "viewbox": "0 0 1280 720",
+        "carrier_receipt": {
+          "text_elements": 13,
+          "images": {
+            "placements": 0,
+            "files": [],
+            "max_frame_share": 0.0
+          },
+          "icons": 0,
+          "effects": {
+            "inline_emphasis_runs": 0,
+            "gradient_uses": 0,
+            "filter_uses": 0,
+            "text_effects": 0
+          },
+          "geometry": {
+            "svg_elements": {
+              "rect": 1,
+              "circle": 0,
+              "ellipse": 0,
+              "line": 0,
+              "polyline": 0,
+              "polygon": 0,
+              "path": 0
+            },
+            "preset_shapes": 0,
+            "preset_names": {},
+            "page_frame_elements": 1,
+            "marker_uses": {
+              "start": 0,
+              "mid": 0,
+              "end": 0
+            }
+          },
+          "native_objects": {
+            "chart": 0,
+            "table": 0,
+            "formula_block": 0,
+            "formula_inline": 0,
+            "other": 0
+          }
+        },
+        "fonts": [
+          "Consolas",
+          "Microsoft YaHei",
+          "SimSun"
+        ],
+        "text_elements": 13,
+        "tspan_elements": 4
+      },
+      "passed": true,
+      "source_sha256": "7d845edf4c9460c34be6c2c7d08acb8c42c2a558e89bea09bdc03b2437d38d60"
+    },
+    {
+      "file": "12_应用路径.svg",
+      "path": "C:\\Users\\chentao\\Desktop\\浙江省外包赛\\a03-contract-audit\\docs\\competition-materials\\defense-20261104_ppt169_20261104\\svg_output\\12_应用路径.svg",
+      "exists": true,
+      "errors": [],
+      "warnings": [],
+      "info": {
+        "viewbox": "0 0 1280 720",
+        "carrier_receipt": {
+          "text_elements": 12,
+          "images": {
+            "placements": 0,
+            "files": [],
+            "max_frame_share": 0.0
+          },
+          "icons": 0,
+          "effects": {
+            "inline_emphasis_runs": 0,
+            "gradient_uses": 0,
+            "filter_uses": 0,
+            "text_effects": 0
+          },
+          "geometry": {
+            "svg_elements": {
+              "rect": 1,
+              "circle": 3,
+              "ellipse": 0,
+              "line": 1,
+              "polyline": 0,
+              "polygon": 0,
+              "path": 0
+            },
+            "preset_shapes": 0,
+            "preset_names": {},
+            "page_frame_elements": 1,
+            "marker_uses": {
+              "start": 0,
+              "mid": 0,
+              "end": 0
+            }
+          },
+          "native_objects": {
+            "chart": 0,
+            "table": 0,
+            "formula_block": 0,
+            "formula_inline": 0,
+            "other": 0
+          }
+        },
+        "fonts": [
+          "Microsoft YaHei",
+          "SimSun"
+        ],
+        "text_elements": 12,
+        "tspan_elements": 9
+      },
+      "passed": true,
+      "source_sha256": "a19643e974f54039ac7f23d878d687b0a5a0378a990272b3aec1a6d56cff47a7"
+    },
+    {
+      "file": "13_团队.svg",
+      "path": "C:\\Users\\chentao\\Desktop\\浙江省外包赛\\a03-contract-audit\\docs\\competition-materials\\defense-20261104_ppt169_20261104\\svg_output\\13_团队.svg",
+      "exists": true,
+      "errors": [],
+      "warnings": [],
+      "info": {
+        "viewbox": "0 0 1280 720",
+        "carrier_receipt": {
+          "text_elements": 17,
+          "images": {
+            "placements": 0,
+            "files": [],
+            "max_frame_share": 0.0
+          },
+          "icons": 0,
+          "effects": {
+            "inline_emphasis_runs": 0,
+            "gradient_uses": 0,
+            "filter_uses": 0,
+            "text_effects": 0
+          },
+          "geometry": {
+            "svg_elements": {
+              "rect": 3,
+              "circle": 0,
+              "ellipse": 0,
+              "line": 0,
+              "polyline": 0,
+              "polygon": 0,
+              "path": 0
+            },
+            "preset_shapes": 0,
+            "preset_names": {},
+            "page_frame_elements": 1,
+            "marker_uses": {
+              "start": 0,
+              "mid": 0,
+              "end": 0
+            }
+          },
+          "native_objects": {
+            "chart": 0,
+            "table": 0,
+            "formula_block": 0,
+            "formula_inline": 0,
+            "other": 0
+          }
+        },
+        "fonts": [
+          "Microsoft YaHei",
+          "SimSun"
+        ],
+        "text_elements": 17,
+        "tspan_elements": 0
+      },
+      "passed": true,
+      "source_sha256": "67897fa0cfbbc1e35c703bda4e1ed6a987974205e12a722597e9f1ba050d6900"
+    },
+    {
+      "file": "14_收束.svg",
+      "path": "C:\\Users\\chentao\\Desktop\\浙江省外包赛\\a03-contract-audit\\docs\\competition-materials\\defense-20261104_ppt169_20261104\\svg_output\\14_收束.svg",
+      "exists": true,
+      "errors": [],
+      "warnings": [],
+      "info": {
+        "viewbox": "0 0 1280 720",
+        "carrier_receipt": {
+          "text_elements": 7,
+          "images": {
+            "placements": 0,
+            "files": [],
+            "max_frame_share": 0.0
+          },
+          "icons": 0,
+          "effects": {
+            "inline_emphasis_runs": 0,
+            "gradient_uses": 0,
+            "filter_uses": 0,
+            "text_effects": 0
+          },
+          "geometry": {
+            "svg_elements": {
+              "rect": 2,
+              "circle": 0,
+              "ellipse": 0,
+              "line": 0,
+              "polyline": 0,
+              "polygon": 0,
+              "path": 0
+            },
+            "preset_shapes": 0,
+            "preset_names": {},
+            "page_frame_elements": 1,
+            "marker_uses": {
+              "start": 0,
+              "mid": 0,
+              "end": 0
+            }
+          },
+          "native_objects": {
+            "chart": 0,
+            "table": 0,
+            "formula_block": 0,
+            "formula_inline": 0,
+            "other": 0
+          }
+        },
+        "fonts": [
+          "Microsoft YaHei",
+          "SimSun"
+        ],
+        "text_elements": 7,
+        "tspan_elements": 0
+      },
+      "passed": true,
+      "source_sha256": "bbf9293af003d49ff2f4093b974540501348a70fb753ba437b912af7d164d066"
+    },
+    {
+      "file": "15_要素评测.svg",
+      "path": "C:\\Users\\chentao\\Desktop\\浙江省外包赛\\a03-contract-audit\\docs\\competition-materials\\defense-20261104_ppt169_20261104\\svg_output\\15_要素评测.svg",
+      "exists": true,
+      "errors": [],
+      "warnings": [],
+      "info": {
+        "viewbox": "0 0 1280 720",
+        "carrier_receipt": {
+          "text_elements": 13,
+          "images": {
+            "placements": 0,
+            "files": [],
+            "max_frame_share": 0.0
+          },
+          "icons": 0,
+          "effects": {
+            "inline_emphasis_runs": 0,
+            "gradient_uses": 0,
+            "filter_uses": 0,
+            "text_effects": 0
+          },
+          "geometry": {
+            "svg_elements": {
+              "rect": 2,
+              "circle": 0,
+              "ellipse": 0,
+              "line": 0,
+              "polyline": 0,
+              "polygon": 0,
+              "path": 0
+            },
+            "preset_shapes": 0,
+            "preset_names": {},
+            "page_frame_elements": 1,
+            "marker_uses": {
+              "start": 0,
+              "mid": 0,
+              "end": 0
+            }
+          },
+          "native_objects": {
+            "chart": 0,
+            "table": 0,
+            "formula_block": 0,
+            "formula_inline": 0,
+            "other": 0
+          }
+        },
+        "fonts": [
+          "Consolas",
+          "Microsoft YaHei",
+          "SimSun"
+        ],
+        "text_elements": 13,
+        "tspan_elements": 0
+      },
+      "passed": true,
+      "source_sha256": "e1581344e55f6d25ede8b8ed14d039a804696c021472f0c38abaed2ce7ea3266"
+    },
+    {
+      "file": "16_批审口径.svg",
+      "path": "C:\\Users\\chentao\\Desktop\\浙江省外包赛\\a03-contract-audit\\docs\\competition-materials\\defense-20261104_ppt169_20261104\\svg_output\\16_批审口径.svg",
+      "exists": true,
+      "errors": [],
+      "warnings": [],
+      "info": {
+        "viewbox": "0 0 1280 720",
+        "carrier_receipt": {
+          "text_elements": 14,
+          "images": {
+            "placements": 0,
+            "files": [],
+            "max_frame_share": 0.0
+          },
+          "icons": 0,
+          "effects": {
+            "inline_emphasis_runs": 0,
+            "gradient_uses": 0,
+            "filter_uses": 0,
+            "text_effects": 0
+          },
+          "geometry": {
+            "svg_elements": {
+              "rect": 2,
+              "circle": 0,
+              "ellipse": 0,
+              "line": 0,
+              "polyline": 0,
+              "polygon": 0,
+              "path": 0
+            },
+            "preset_shapes": 0,
+            "preset_names": {},
+            "page_frame_elements": 1,
+            "marker_uses": {
+              "start": 0,
+              "mid": 0,
+              "end": 0
+            }
+          },
+          "native_objects": {
+            "chart": 0,
+            "table": 0,
+            "formula_block": 0,
+            "formula_inline": 0,
+            "other": 0
+          }
+        },
+        "fonts": [
+          "Consolas",
+          "Microsoft YaHei",
+          "SimSun"
+        ],
+        "text_elements": 14,
+        "tspan_elements": 2
+      },
+      "passed": true,
+      "source_sha256": "af8f175f73a93f0765fa526176c3ed54dbbbb9655bbdfac181b29324dde3f5ca"
+    },
+    {
+      "file": "17_人工门禁.svg",
+      "path": "C:\\Users\\chentao\\Desktop\\浙江省外包赛\\a03-contract-audit\\docs\\competition-materials\\defense-20261104_ppt169_20261104\\svg_output\\17_人工门禁.svg",
+      "exists": true,
+      "errors": [],
+      "warnings": [],
+      "info": {
+        "viewbox": "0 0 1280 720",
+        "carrier_receipt": {
+          "text_elements": 10,
+          "images": {
+            "placements": 1,
+            "files": [
+              "agent-collaboration.jpg"
+            ],
+            "max_frame_share": 0.4225
+          },
+          "icons": 0,
+          "effects": {
+            "inline_emphasis_runs": 0,
+            "gradient_uses": 0,
+            "filter_uses": 0,
+            "text_effects": 0
+          },
+          "geometry": {
+            "svg_elements": {
+              "rect": 1,
+              "circle": 0,
+              "ellipse": 0,
+              "line": 0,
+              "polyline": 0,
+              "polygon": 0,
+              "path": 0
+            },
+            "preset_shapes": 0,
+            "preset_names": {},
+            "page_frame_elements": 1,
+            "marker_uses": {
+              "start": 0,
+              "mid": 0,
+              "end": 0
+            }
+          },
+          "native_objects": {
+            "chart": 0,
+            "table": 0,
+            "formula_block": 0,
+            "formula_inline": 0,
+            "other": 0
+          }
+        },
+        "fonts": [
+          "Microsoft YaHei",
+          "SimSun"
+        ],
+        "text_elements": 10,
+        "tspan_elements": 6
+      },
+      "passed": true,
+      "source_sha256": "b21ee0eec7dbfc7c34eb8193dfa143fa20c456f1a18c08a1d2612d45ba3fe096"
+    },
+    {
+      "file": "18_异常与回归.svg",
+      "path": "C:\\Users\\chentao\\Desktop\\浙江省外包赛\\a03-contract-audit\\docs\\competition-materials\\defense-20261104_ppt169_20261104\\svg_output\\18_异常与回归.svg",
+      "exists": true,
+      "errors": [],
+      "warnings": [],
+      "info": {
+        "viewbox": "0 0 1280 720",
+        "carrier_receipt": {
+          "text_elements": 14,
+          "images": {
+            "placements": 0,
+            "files": [],
+            "max_frame_share": 0.0
+          },
+          "icons": 0,
+          "effects": {
+            "inline_emphasis_runs": 0,
+            "gradient_uses": 0,
+            "filter_uses": 0,
+            "text_effects": 0
+          },
+          "geometry": {
+            "svg_elements": {
+              "rect": 2,
+              "circle": 0,
+              "ellipse": 0,
+              "line": 0,
+              "polyline": 0,
+              "polygon": 0,
+              "path": 0
+            },
+            "preset_shapes": 0,
+            "preset_names": {},
+            "page_frame_elements": 1,
+            "marker_uses": {
+              "start": 0,
+              "mid": 0,
+              "end": 0
+            }
+          },
+          "native_objects": {
+            "chart": 0,
+            "table": 0,
+            "formula_block": 0,
+            "formula_inline": 0,
+            "other": 0
+          }
+        },
+        "fonts": [
+          "Microsoft YaHei",
+          "SimSun"
+        ],
+        "text_elements": 14,
+        "tspan_elements": 6
+      },
+      "passed": true,
+      "source_sha256": "adebab8022bbd027251b1127e4853bb5d475896ee69f4301a92575cbb584a4db"
+    },
+    {
+      "file": "19_演示备用.svg",
+      "path": "C:\\Users\\chentao\\Desktop\\浙江省外包赛\\a03-contract-audit\\docs\\competition-materials\\defense-20261104_ppt169_20261104\\svg_output\\19_演示备用.svg",
+      "exists": true,
+      "errors": [],
+      "warnings": [],
+      "info": {
+        "viewbox": "0 0 1280 720",
+        "carrier_receipt": {
+          "text_elements": 10,
+          "images": {
+            "placements": 1,
+            "files": [
+              "audit-results.jpg"
+            ],
+            "max_frame_share": 0.4225
+          },
+          "icons": 0,
+          "effects": {
+            "inline_emphasis_runs": 0,
+            "gradient_uses": 0,
+            "filter_uses": 0,
+            "text_effects": 0
+          },
+          "geometry": {
+            "svg_elements": {
+              "rect": 1,
+              "circle": 0,
+              "ellipse": 0,
+              "line": 0,
+              "polyline": 0,
+              "polygon": 0,
+              "path": 0
+            },
+            "preset_shapes": 0,
+            "preset_names": {},
+            "page_frame_elements": 1,
+            "marker_uses": {
+              "start": 0,
+              "mid": 0,
+              "end": 0
+            }
+          },
+          "native_objects": {
+            "chart": 0,
+            "table": 0,
+            "formula_block": 0,
+            "formula_inline": 0,
+            "other": 0
+          }
+        },
+        "fonts": [
+          "Microsoft YaHei",
+          "SimSun"
+        ],
+        "text_elements": 10,
+        "tspan_elements": 4
+      },
+      "passed": true,
+      "source_sha256": "10a271be66ec5dd43baaa76987e913884d6dd16910dce1e2d621c35685628147"
+    },
+    {
+      "file": "20_追问索引.svg",
+      "path": "C:\\Users\\chentao\\Desktop\\浙江省外包赛\\a03-contract-audit\\docs\\competition-materials\\defense-20261104_ppt169_20261104\\svg_output\\20_追问索引.svg",
+      "exists": true,
+      "errors": [],
+      "warnings": [],
+      "info": {
+        "viewbox": "0 0 1280 720",
+        "carrier_receipt": {
+          "text_elements": 15,
+          "images": {
+            "placements": 0,
+            "files": [],
+            "max_frame_share": 0.0
+          },
+          "icons": 0,
+          "effects": {
+            "inline_emphasis_runs": 0,
+            "gradient_uses": 0,
+            "filter_uses": 0,
+            "text_effects": 0
+          },
+          "geometry": {
+            "svg_elements": {
+              "rect": 2,
+              "circle": 0,
+              "ellipse": 0,
+              "line": 0,
+              "polyline": 0,
+              "polygon": 0,
+              "path": 0
+            },
+            "preset_shapes": 0,
+            "preset_names": {},
+            "page_frame_elements": 1,
+            "marker_uses": {
+              "start": 0,
+              "mid": 0,
+              "end": 0
+            }
+          },
+          "native_objects": {
+            "chart": 0,
+            "table": 0,
+            "formula_block": 0,
+            "formula_inline": 0,
+            "other": 0
+          }
+        },
+        "fonts": [
+          "Microsoft YaHei",
+          "SimSun"
+        ],
+        "text_elements": 15,
+        "tspan_elements": 0
+      },
+      "passed": true,
+      "source_sha256": "1c186c854f269b1900300ddf4f4f56de84a9eb9e1f1c3470a625d3a6b12a8604"
+    }
+  ]
+}

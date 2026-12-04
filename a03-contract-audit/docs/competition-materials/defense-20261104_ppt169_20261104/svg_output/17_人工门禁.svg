@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" font-family="Microsoft YaHei" font-size="28" data-pptx-page-role="content">
+<rect id="background" width="1280" height="720" fill="#F4F2EB" data-pptx-role="background"/>
+<g id="header" data-pptx-bounds="56 29 1168 111"><text x="56" y="53" font-size="16" fill="#5F706A">答问备查 / A3 · 风险质量</text><text x="56" y="119" font-family="SimSun" font-size="46" fill="#0B332E">定位成功，不代表法律判断已经成立</text></g>
+<g id="screenshot" data-pptx-bounds="56 192 832 468"><image href="../images/agent-collaboration.jpg" x="56" y="192" width="832" height="468" preserveAspectRatio="xMidYMid meet"/></g>
+<g id="limitations" data-pptx-bounds="924 182 300 287" fill="#183D36"><text x="924" y="219" font-family="SimSun" font-size="32">法源还要核对</text><text x="924" y="266" font-size="20"><tspan x="924" dy="0">版本、适用条件、支持关系</tspan><tspan x="924" dy="34">批次风险均为部分支持</tspan></text><text x="924" y="372" font-family="SimSun" font-size="32">效果仍需对照</text><text x="924" y="419" font-size="20"><tspan x="924" dy="0">同预算、独立金标比较</tspan><tspan x="924" dy="34">双Agent增益尚未证明</tspan></text></g>
+<g id="human" data-pptx-bounds="924 507 300 141"><text x="924" y="539" font-size="24" fill="#B65C47">保留人工裁决与定向复查</text><text x="924" y="589" font-size="20" fill="#5F706A"><tspan x="924" dy="0">缺少商业保护条款</tspan><tspan x="924" dy="32">也不自动构成违法</tspan></text></g>
+<g id="footer" data-pptx-bounds="56 670 1168 32" fill="#5F706A" font-size="16"><text x="56" y="692">截图：合成合同C182会前记录；风险统计：11月3日52份批次137条。当前仍需人工复核。</text><text x="1224" y="692" text-anchor="end">17</text></g>
+</svg>

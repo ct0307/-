@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" font-family="Microsoft YaHei" font-size="28" data-pptx-page-role="content">
+<rect id="background" width="1280" height="720" fill="#F4F2EB" data-pptx-role="background"/>
+<g id="header" data-pptx-bounds="56 29 1168 111"><text x="56" y="53" font-size="16" fill="#5F706A">机制创新 / 10</text><text x="56" y="119" font-family="SimSun" font-size="46" fill="#0B332E">我们把创新落在两个机制上</text></g>
+<g id="handoff" data-pptx-bounds="56 199 552 359" fill="#183D36"><text x="56" y="265" font-family="Consolas" font-size="64" fill="#C39B55">01</text><text x="56" y="339" font-family="SimSun" font-size="32">履约事实交接</text><text x="56" y="402"><tspan x="56" dy="0">共享条款事实，确定性核算</tspan><tspan x="56" dy="44">交叉复核，保留分歧</tspan></text><text x="56" y="530" font-size="24" fill="#5F706A">让协作过程可检查</text></g>
+<g id="verification" data-pptx-bounds="664 199 560 359" fill="#183D36"><text x="664" y="265" font-family="Consolas" font-size="64" fill="#C39B55">02</text><text x="664" y="339" font-family="SimSun" font-size="32">分层核验与处置</text><text x="664" y="402"><tspan x="664" dy="0">原文、资料、支持、人工分别记录</tspan><tspan x="664" dy="44">链接整改、报表和导出</tspan></text><text x="664" y="530" font-size="24" fill="#5F706A">让风险结论可处置</text></g>
+<g id="scope" data-pptx-bounds="56 590 1168 52"><text x="56" y="621" font-size="20" fill="#5F706A">双Agent、批量导入、报表属于题设功能；尚无独立金标支持的效果增益，不宣称准确率提升。</text></g>
+<g id="footer" data-pptx-bounds="56 654 1168 36" fill="#5F706A" font-size="16"><text x="56" y="677">工程机制贡献；效果增益仍需同预算、独立金标对照验证</text><text x="1224" y="677" text-anchor="end">11</text></g>
+</svg>

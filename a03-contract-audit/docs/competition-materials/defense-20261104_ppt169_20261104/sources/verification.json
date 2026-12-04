@@ -1,0 +1,107 @@
+{
+  "final": true,
+  "elements": {
+    "samples": 50,
+    "fields": 300,
+    "matched": 273,
+    "exact_match_rate": 0.91,
+    "errors": 27,
+    "nonempty_fields": 287,
+    "nonempty_matched": 260,
+    "nonempty_exact_match_rate": 0.9059233449477352,
+    "all_parse_complete": true
+  },
+  "batch": {
+    "expected": 52,
+    "terminal": 52,
+    "statuses": {
+      "review_required": 51,
+      "done": 1
+    },
+    "full_coverage": 52,
+    "risk_count": 137,
+    "primary_calls": 269,
+    "agents": {
+      "legal": 132,
+      "finance": 137
+    },
+    "call_validation": {
+      "valid": 266,
+      "invalid": 1,
+      "error": 2
+    },
+    "agent_contract_coverage": {
+      "legal": 52,
+      "finance": 52
+    },
+    "evidence_statuses": {
+      "partially_supported": 137
+    },
+    "exact_quote_verified": 103,
+    "recovered_call_attempts": 3,
+    "known_prompt_tokens": 1206298,
+    "known_completion_tokens": 49261,
+    "no_duplicate_items": true,
+    "database_counts": {
+      "contracts": 61,
+      "risks": 159,
+      "audit_batch_items": 60
+    },
+    "seconds": 2661.985,
+    "timeout": false
+  },
+  "source": {
+    "frozen_backend_all_unchanged": true,
+    "current_backend_all_unchanged": true,
+    "current_frontend_changed_files": [
+      "src/components/audit/RiskReviewDrawer.vue",
+      "src/components/layout/AppSidebar.vue",
+      "src/config/nav.ts",
+      "src/stores/rectify.ts",
+      "src/styles/tokens.scss",
+      "src/views/AuditView.vue",
+      "src/views/CollaborationView.vue",
+      "src/views/DashboardView.vue",
+      "src/views/RectifyView.vue"
+    ],
+    "frozen_frontend_all_unchanged": true
+  },
+  "checks": {
+    "elements_recomputed": true,
+    "input_hashes_unchanged": true,
+    "no_duplicate_batch_items": true,
+    "source_frozen": true,
+    "primary_results_52": true,
+    "extra_results_8": true,
+    "primary_full_coverage_52": true,
+    "primary_failed": 0,
+    "import_idempotent": true,
+    "audit_idempotent": true,
+    "browser_refresh": true,
+    "client_reconnect": true
+  },
+  "risk_screen": {
+    "completed": 60,
+    "matches": 51,
+    "mismatches": [
+      "A008",
+      "A014",
+      "A020",
+      "A026",
+      "A032",
+      "A038",
+      "A044",
+      "A050",
+      "X002"
+    ],
+    "warning": "关键词候选筛查不是法律语义裁决；主案例与追加案例仍需逐条AI技术复核"
+  },
+  "versions": {
+    "fastapi": "0.115.6",
+    "sqlalchemy": "2.0.36",
+    "pydantic": "2.10.4",
+    "PyMuPDF": "1.25.5",
+    "python-docx": "1.1.2",
+    "rapidocr": "3.9.2"
+  }
+}

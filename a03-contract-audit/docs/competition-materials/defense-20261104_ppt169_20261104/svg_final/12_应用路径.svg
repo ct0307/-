@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" font-family="Microsoft YaHei" font-size="28" data-pptx-page-role="content">
+<rect id="background" width="1280" height="720" fill="#F4F2EB" data-pptx-role="background" />
+<g id="header" data-pptx-bounds="56 29 1168 111"><text x="56" y="53" font-size="16" fill="#5F706A">应用与推进 / 11</text><text x="56" y="119" font-family="SimSun" font-size="46" fill="#0B332E">从采购会审切入，逐步扩大验证范围</text></g>
+<g id="scenario" data-pptx-bounds="56 166 1168 64"><text x="56" y="207" font-family="SimSun" font-size="32" fill="#183D36">让法务与财务共用一份可追溯记录。</text></g>
+<g id="progress-line" data-pptx-bounds="78 283 1100 22"><line x1="88" y1="294" x2="1168" y2="294" stroke="#C39B55" stroke-width="2" /><circle cx="88" cy="294" r="9" fill="#0B332E" /><circle cx="484" cy="294" r="9" fill="#C39B55" /><circle cx="880" cy="294" r="9" fill="#C39B55" /></g>
+<g id="now" data-pptx-bounds="56 327 348 228" fill="#183D36"><text x="56" y="364" font-family="SimSun" font-size="32">当前交付</text><text font-size="24" x="56" y="421">可运行系统与合成案例</text><text font-size="24" x="56" y="463">评测、验收工具</text><text font-size="24" x="56" y="505">可回读、可导出审查记录</text></g>
+<g id="next" data-pptx-bounds="452 327 348 228" fill="#183D36"><text x="452" y="364" font-family="SimSun" font-size="32">下一步补证</text><text font-size="24" x="452" y="421">专家金标与错误归因</text><text font-size="24" x="452" y="463">专业法源支持闭环</text><text font-size="24" x="452" y="505">完善期限与条件付款提取</text></g>
+<g id="pilot" data-pptx-bounds="848 327 376 228" fill="#183D36"><text x="848" y="364" font-family="SimSun" font-size="32">随后扩大验证</text><text font-size="24" x="848" y="421">真实合同脱敏试用</text><text font-size="24" x="848" y="463">指定设备与GPU同口径评测</text><text font-size="24" x="848" y="505">生产环境和负载验收</text></g>
+<g id="value" data-pptx-bounds="56 579 1168 54"><text x="56" y="611" font-size="24" fill="#0B332E">价值目标：减少重复核对，保留决策依据。当前尚无客户收益实测。</text></g>
+<g id="footer" data-pptx-bounds="56 654 1168 36" fill="#5F706A" font-size="16"><text x="56" y="677">应用路径与后续计划；未将试用、客户或经济收益写成既成事实</text><text x="1224" y="677" text-anchor="end">12</text></g>
+</svg>

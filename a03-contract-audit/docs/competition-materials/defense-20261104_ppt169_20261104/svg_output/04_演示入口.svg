@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" font-family="Microsoft YaHei" font-size="28" data-pptx-page-role="content">
+<rect id="background" width="1280" height="720" fill="#0B332E" data-pptx-role="background"/>
+<g id="header" data-pptx-bounds="56 29 1168 111"><text x="56" y="53" font-size="16" fill="#DDE8DF">系统演示 / 03</text><text x="56" y="119" font-family="SimSun" font-size="46" fill="#F4F2EB">现场演示：围绕一份合同走到底</text></g>
+<g id="screenshot" data-pptx-bounds="56 196 880 495"><image href="../images/audit-results.jpg" x="56" y="196" width="880" height="495" preserveAspectRatio="xMidYMid meet"/></g>
+<g id="demo" data-pptx-bounds="972 185 252 430" fill="#F4F2EB"><text x="972" y="246" font-family="Consolas" font-size="64" fill="#C39B55">4 min</text><text x="972" y="321" font-size="24">01  原文与要素</text><text x="972" y="387" font-size="24">02  法财与分歧</text><text x="972" y="453" font-size="24">03  付款风险证据</text><text x="972" y="519" font-size="24">04  报表与整改</text><text x="972" y="589" font-size="20" fill="#DDE8DF">同一合同，同一路径</text></g>
+<g id="provenance" data-pptx-bounds="972 626 252 74" fill="#DDE8DF" font-size="16"><text x="972" y="647"><tspan x="972" dy="0">本机真实界面 · 合成合同</tspan><tspan x="972" dy="25">会前审查记录 / C182</tspan></text><text x="1224" y="687" text-anchor="end">04</text></g>
+</svg>

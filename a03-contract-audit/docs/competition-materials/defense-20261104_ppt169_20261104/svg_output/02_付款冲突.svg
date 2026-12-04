@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" font-family="Microsoft YaHei" font-size="28" data-pptx-page-role="content">
+<rect id="background" width="1280" height="720" fill="#F4F2EB" data-pptx-role="background"/>
+<g id="header" data-pptx-bounds="56 29 1168 111"><text x="56" y="53" font-size="16" fill="#5F706A">场景 / 01</text><text x="56" y="119" font-family="SimSun" font-size="46" fill="#0B332E">一笔预付款，牵出两处条款</text></g>
+<g id="case" data-pptx-bounds="56 163 1168 52"><text x="56" y="195" fill="#5F706A" font-size="24">合成设备采购合同 · 总价386万元 · 同一份合同中的付款安排</text></g>
+<g id="prepayment" data-pptx-bounds="56 240 448 233"><rect x="56" y="240" width="448" height="233" fill="#FFFFFF"/><text x="84" y="283" font-size="20" fill="#5F706A">结算与付款</text><text x="84" y="361" font-family="Consolas" font-size="64" fill="#0B332E">20%</text><text x="84" y="422" fill="#183D36">预付款</text></g>
+<g id="conflict" data-pptx-bounds="530 291 125 118"><text x="592" y="329" text-anchor="middle" font-size="24" fill="#B65C47">条件冲突</text><line x1="530" y1="359" x2="655" y2="359" stroke="#B65C47" stroke-width="2"/><circle cx="592" cy="359" r="9" fill="#B65C47"/></g>
+<g id="acceptance" data-pptx-bounds="680 240 544 233" fill="#183D36"><rect x="680" y="240" width="544" height="233" fill="#DDE8DF"/><text x="708" y="283" font-size="20" fill="#5F706A">同条中的履约证据要求</text><text x="708" y="344"><tspan x="708" dy="0">每次付款申请，应对应</tspan><tspan x="708" dy="44">已完成的抽样复检和验收节点</tspan></text><text x="708" y="440" font-size="20" fill="#B65C47">尚未排除发生在验收前的预付款</text></g>
+<g id="takeaway" data-pptx-bounds="56 519 1168 111" fill="#0B332E"><text x="56" y="554" font-family="SimSun" font-size="32">读懂单句之后，还要核对履约条件是否相容。</text><text x="56" y="609" font-size="24">跨条款关联　/　法财口径对齐　/　后续处理有记录</text></g>
+<g id="footer" data-pptx-bounds="56 654 1168 36" fill="#5F706A" font-size="16"><text x="56" y="677">来源：本机合成合同C182，付款候选风险R563；需人工复核</text><text x="1224" y="677" text-anchor="end">02</text></g>
+</svg>

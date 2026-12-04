@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" font-family="Microsoft YaHei" font-size="28" data-pptx-page-role="content">
+<rect id="background" width="1280" height="720" fill="#F4F2EB" data-pptx-role="background"/>
+<g id="header" data-pptx-bounds="56 29 1168 111"><text x="56" y="53" font-size="16" fill="#5F706A">答问备查 / A6 · 证据索引</text><text x="56" y="119" font-family="SimSun" font-size="46" fill="#0B332E">把追问落到可核查的证据上</text></g>
+<g id="accuracy" data-pptx-bounds="56 185 552 122" fill="#183D36"><text x="56" y="220" font-size="24">91%说明什么？</text><text x="56" y="268" font-size="20" fill="#5F706A">合成集六要素严格匹配，不是法律审查准确率。</text></g>
+<g id="completion" data-pptx-bounds="664 185 560 122" fill="#183D36"><text x="664" y="220" font-size="24">52份是否全部审完？</text><text x="664" y="268" font-size="20" fill="#5F706A">机器阶段终态；51份仍待人工复核。</text></g>
+<g id="agents" data-pptx-bounds="56 338 552 122" fill="#183D36"><text x="56" y="373" font-size="24">双Agent提升了多少？</text><text x="56" y="421" font-size="20" fill="#5F706A">已展示协作机制，尚无独立同预算增益对照。</text></g>
+<g id="energy" data-pptx-bounds="664 338 560 122" fill="#183D36"><text x="664" y="373" font-size="24">OpenClaw节能多少？</text><text x="664" y="421" font-size="20" fill="#B65C47">指定设备与GPU尚未实测，不给节能百分比。</text></g>
+<g id="source-index" data-pptx-bounds="56 497 1168 143"><rect x="56" y="497" width="1168" height="143" fill="#0B332E"/><text x="80" y="535" font-size="20" fill="#C39B55">主要证据目录：outputs/acceptance-three-20261103/</text><text x="80" y="574" font-size="16" fill="#F4F2EB">elements-summary.json · verification.json · export-verification.json · acceptance-decisions.json</text><text x="80" y="611" font-size="16" fill="#DDE8DF">回归记录：outputs/defense-database-20261104/quality-gate-final2.log</text></g>
+<g id="footer" data-pptx-bounds="56 654 1168 36" fill="#5F706A" font-size="16"><text x="56" y="677">证据口径：2026-11-03验收；2026-11-04既有回归日志与本机界面</text><text x="1224" y="677" text-anchor="end">20</text></g>
+</svg>

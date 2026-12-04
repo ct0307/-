@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" font-family="Microsoft YaHei" font-size="28" data-pptx-page-role="content">
+<rect id="background" width="1280" height="720" fill="#F4F2EB" data-pptx-role="background" />
+<g id="header" data-pptx-bounds="56 29 1168 111"><text x="56" y="53" font-size="16" fill="#5F706A">答问备查 / A1 · 要素评测</text><text x="56" y="119" font-family="SimSun" font-size="46" fill="#0B332E">91%从哪里来，哪里还不够</text></g>
+<g id="overall" data-pptx-bounds="56 204 360 212" fill="#183D36"><text x="56" y="280" font-family="Consolas" font-size="64" fill="#0B332E">273/300</text><text x="56" y="344" font-size="24">50文档 × 6字段</text><text x="56" y="394" font-size="20" fill="#5F706A">冻结合成集，字段严格匹配</text></g>
+<g id="fields" data-pptx-bounds="480 207 744 210" fill="#183D36" font-size="24"><text x="480" y="246">主体与标的：甲方50/50、乙方50/50、标的50/50</text><text x="480" y="314">金额：43/50　　付款：42/50</text><text x="480" y="382" fill="#B65C47">期限：38/50（76%），是主要薄弱字段</text></g>
+<g id="subsets" data-pptx-bounds="56 462 1168 91"><rect x="56" y="462" width="1168" height="91" fill="#DDE8DF" /><text x="80" y="501" font-size="24" fill="#183D36">原生子集35份：94.3%　　扫描 / 混合15份：83.3%</text><text x="80" y="535" font-size="16" fill="#5F706A">文档组成：14份DOCX、21份文本PDF、15份扫描/混合PDF</text></g>
+<g id="limit" data-pptx-bounds="56 582 1168 54"><text x="56" y="614" font-size="20" fill="#B65C47">构造真值，非独立人工金标；本次提取评测未使用大模型，不是法律风险识别准确率。</text></g>
+<g id="footer" data-pptx-bounds="56 654 1168 36" fill="#5F706A" font-size="16"><text x="56" y="677">来源：outputs/acceptance-three-20261103/elements-summary.json</text><text x="1224" y="677" text-anchor="end">15</text></g>
+</svg>

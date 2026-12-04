@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" font-family="Microsoft YaHei" font-size="28" data-pptx-page-role="content">
+<rect id="background" width="1280" height="720" fill="#F4F2EB" data-pptx-role="background" />
+<g id="header" data-pptx-bounds="56 29 1168 111"><text x="56" y="53" font-size="16" fill="#5F706A">答问备查 / A5 · 演示备用</text><text x="56" y="119" font-family="SimSun" font-size="46" fill="#0B332E">演示区分现场任务与会前记录</text></g>
+<g id="screenshot" data-pptx-bounds="56 192 832 468"><image href="../images/audit-results.jpg" x="56" y="192" width="832" height="468" preserveAspectRatio="xMidYMid meet" /></g>
+<g id="route" data-pptx-bounds="924 185 300 303" fill="#183D36" font-size="24"><text x="924" y="221">0:00  原文与要素</text><text x="924" y="275">0:45  法财协同</text><text x="924" y="329">1:45  付款冲突</text><text x="924" y="383">2:50  报表与整改</text><text x="924" y="437">3:40  收束回到PPT</text></g>
+<g id="fallback" data-pptx-bounds="924 511 300 146"><text x="924" y="536" font-size="20" fill="#5F706A"><tspan x="924" dy="0">等待时展示同版本已完成记录</tspan><tspan x="924" dy="32">保留现场任务状态</tspan><tspan x="924" dy="32">R563付款风险；R561关联整改</tspan><tspan x="924" dy="32">RC012，属于不同风险</tspan></text></g>
+<g id="footer" data-pptx-bounds="56 670 1168 32" fill="#5F706A" font-size="16"><text x="56" y="692">本机真实界面 · 合成合同C182；会前记录不可宣称为现场实时生成</text><text x="1224" y="692" text-anchor="end">19</text></g>
+</svg>

@@ -1,0 +1,200 @@
+[
+  {
+    "page": 1,
+    "id": "cover",
+    "title": "契鉴：组员项目理解与答辩学习手册",
+    "content_bottom": 65
+  },
+  {
+    "page": 2,
+    "id": "guide",
+    "title": "怎么读，才算真正掌握",
+    "content_bottom": 227.04
+  },
+  {
+    "page": 3,
+    "id": "overview",
+    "title": "用一页说清：契鉴是什么",
+    "content_bottom": 275.97
+  },
+  {
+    "page": 4,
+    "id": "official",
+    "title": "命题基本要求：原题到底要什么",
+    "content_bottom": 253.49
+  },
+  {
+    "page": 5,
+    "id": "mapping",
+    "title": "要求对照：做了什么，证明到哪一步",
+    "content_bottom": 239.08
+  },
+  {
+    "page": 6,
+    "id": "flow",
+    "title": "一份合同怎样走完整个系统",
+    "content_bottom": 221.89
+  },
+  {
+    "page": 7,
+    "id": "case",
+    "title": "用同一个案例，把所有机制串起来",
+    "content_bottom": 232.26
+  },
+  {
+    "page": 8,
+    "id": "architecture",
+    "title": "技术架构：每一层负责什么",
+    "content_bottom": 212.33
+  },
+  {
+    "page": 9,
+    "id": "parsing",
+    "title": "解析、OCR与检索：先把输入弄清楚",
+    "content_bottom": 286.76
+  },
+  {
+    "page": 10,
+    "id": "agents",
+    "title": "法财Agent：分工与复查怎样发生",
+    "content_bottom": 202.04
+  },
+  {
+    "page": 11,
+    "id": "evidence",
+    "title": "风险证据链：四层状态分别看",
+    "content_bottom": 90.29
+  },
+  {
+    "page": 12,
+    "id": "human",
+    "title": "人工复核、整改和终审：谁来负责",
+    "content_bottom": 226.49
+  },
+  {
+    "page": 13,
+    "id": "reports",
+    "title": "多维报表：汇总之外还要口径一致",
+    "content_bottom": 91.69
+  },
+  {
+    "page": 14,
+    "id": "security",
+    "title": "权限与隐私：部署模式决定保护边界",
+    "content_bottom": 283.41
+  },
+  {
+    "page": 15,
+    "id": "innovation",
+    "title": "创新怎么讲：机制、价值、证据",
+    "content_bottom": 315.98
+  },
+  {
+    "page": 16,
+    "id": "metrics",
+    "title": "关键实测：91%与52份怎样解释",
+    "content_bottom": 316.03
+  },
+  {
+    "page": 17,
+    "id": "experiment",
+    "title": "双Agent对照：为什么不说“更准确”",
+    "content_bottom": 206.61
+  },
+  {
+    "page": 18,
+    "id": "gaps",
+    "title": "当前重点短板与下一步验证",
+    "content_bottom": 210.25
+  },
+  {
+    "page": 19,
+    "id": "speech",
+    "title": "15＋5分钟：讲什么，何时切系统",
+    "content_bottom": 229.91
+  },
+  {
+    "page": 20,
+    "id": "demo",
+    "title": "4分钟演示：每一步都带一句解释",
+    "content_bottom": 173.32
+  },
+  {
+    "page": 21,
+    "id": "roles",
+    "title": "团队分工：全员懂主线，负责人答细节",
+    "content_bottom": 243.32
+  },
+  {
+    "page": 22,
+    "id": "schedule",
+    "title": "11月21日前：按里程碑学与练",
+    "content_bottom": 224.66
+  },
+  {
+    "page": 23,
+    "id": "practice",
+    "title": "自测与验收：不看稿也能说出来",
+    "content_bottom": 182.47
+  },
+  {
+    "page": 24,
+    "id": "qa-1",
+    "title": "项目与命题：先讲清做什么",
+    "content_bottom": 317.09
+  },
+  {
+    "page": 25,
+    "id": "qa-2",
+    "title": "业务与创新：用同一案例说明价值",
+    "content_bottom": 300.09
+  },
+  {
+    "page": 26,
+    "id": "qa-3",
+    "title": "Agent 与实现：讲职责和约束",
+    "content_bottom": 317.09
+  },
+  {
+    "page": 27,
+    "id": "qa-4",
+    "title": "证据与法律：找到原文不等于判断成立",
+    "content_bottom": 317.09
+  },
+  {
+    "page": 28,
+    "id": "qa-5",
+    "title": "指标与实验：每个数字都带上口径",
+    "content_bottom": 317.09
+  },
+  {
+    "page": 29,
+    "id": "qa-6",
+    "title": "企业与安全：说清条件和责任",
+    "content_bottom": 317.09
+  },
+  {
+    "page": 30,
+    "id": "qa-7",
+    "title": "质疑与现场：承认边界，回到证据",
+    "content_bottom": 317.09
+  },
+  {
+    "page": 31,
+    "id": "glossary",
+    "title": "术语速查：用一句人话讲清楚",
+    "content_bottom": 131.58
+  },
+  {
+    "page": 32,
+    "id": "sources-a",
+    "title": "证据入口：数字去哪里核对",
+    "content_bottom": 129.89
+  },
+  {
+    "page": 33,
+    "id": "sources-b",
+    "title": "源码入口与分享、更新说明",
+    "content_bottom": 154.63
+  }
+]

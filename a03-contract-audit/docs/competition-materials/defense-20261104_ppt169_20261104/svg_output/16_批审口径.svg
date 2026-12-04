@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" font-family="Microsoft YaHei" font-size="28" data-pptx-page-role="content">
+<rect id="background" width="1280" height="720" fill="#F4F2EB" data-pptx-role="background"/>
+<g id="header" data-pptx-bounds="56 29 1168 111"><text x="56" y="53" font-size="16" fill="#5F706A">答问备查 / A2 · 批审口径</text><text x="56" y="119" font-family="SimSun" font-size="46" fill="#0B332E">52份进入机器终态，人工终审仍保留</text></g>
+<g id="batch" data-pptx-bounds="56 193 360 250" fill="#183D36"><text x="56" y="269" font-family="Consolas" font-size="64" fill="#0B332E">52/52</text><text x="56" y="326" font-size="24">法务、财务各覆盖52份</text><text x="56" y="380" font-size="24"><tspan x="56" dy="0">51份待人工复核</tspan><tspan x="56" dy="42">1份零风险结束</tspan></text></g>
+<g id="conditions" data-pptx-bounds="464 193 760 250" fill="#183D36"><text x="464" y="230" font-family="SimSun" font-size="32">本轮运行条件</text><text x="464" y="287" font-size="24">耗时44分22秒；短合成合同、SQLite、并发2</text><text x="464" y="341" font-size="24">269次调用：266有效、1无效、2错误</text><text x="464" y="395" font-size="24">3次尝试恢复；不据此宣称生产吞吐达标</text></g>
+<g id="quality" data-pptx-bounds="56 485 1168 141"><rect x="56" y="485" width="1168" height="141" fill="#0B332E"/><text x="80" y="527" font-size="24" fill="#F4F2EB">137条风险均为部分支持；103条完成原文精确定位</text><text x="80" y="575" font-size="24" fill="#C39B55">0条完成“原文＋专业法源支持”共同核验</text><text x="80" y="608" font-size="16" fill="#DDE8DF">机器阶段完成、人工处理完成、法律支持核验完成分别计数。</text></g>
+<g id="footer" data-pptx-bounds="56 654 1168 36" fill="#5F706A" font-size="16"><text x="56" y="677">来源：outputs/acceptance-three-20261103/verification.json</text><text x="1224" y="677" text-anchor="end">16</text></g>
+</svg>

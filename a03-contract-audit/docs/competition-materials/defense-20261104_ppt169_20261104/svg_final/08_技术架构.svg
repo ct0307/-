@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" font-family="Microsoft YaHei" font-size="28" data-pptx-page-role="content">
+<rect id="background" width="1280" height="720" fill="#F4F2EB" data-pptx-role="background"/>
+<g id="header" data-pptx-bounds="56 29 1168 111"><text x="56" y="53" font-size="16" fill="#5F706A">技术实现 / 07</text><text x="56" y="119" font-family="SimSun" font-size="46" fill="#0B332E">模型给候选，程序守住状态与数据</text></g>
+<g id="interaction" data-pptx-bounds="56 183 1168 87"><rect x="56" y="183" width="1168" height="87" fill="#0B332E"/><text x="80" y="223" font-size="24" fill="#F4F2EB">交互与交付</text><text x="337" y="223" font-size="24" fill="#F4F2EB">合同工作区　/　协同复核　/　整改　/　报表</text><text x="80" y="254" font-size="16" fill="#DDE8DF">Vue 3 · TypeScript · Element Plus · ECharts</text></g>
+<g id="orchestration" data-pptx-bounds="56 294 1168 90"><rect x="56" y="294" width="1168" height="90" fill="#DDE8DF"/><text x="80" y="331" font-size="24" fill="#183D36">服务与编排</text><text x="337" y="331" font-size="24" fill="#183D36">解析 / OCR　→　法财Agent　→　人工门禁</text><text x="80" y="366" font-size="16" fill="#5F706A">Python · FastAPI</text></g>
+<g id="understanding" data-pptx-bounds="56 408 550 108" fill="#183D36"><rect x="56" y="408" width="550" height="108" fill="#FFFFFF"/><text x="80" y="447" font-size="24">模型理解与适配</text><text x="80" y="490" font-size="20" fill="#5F706A">跨条款候选风险、修改建议、模型接口</text></g>
+<g id="constraints" data-pptx-bounds="638 408 586 108" fill="#183D36"><rect x="638" y="408" width="586" height="108" fill="#FFFFFF"/><text x="662" y="447" font-size="24">确定性约束与可追溯记录</text><text x="662" y="490" font-size="20" fill="#5F706A">金额 / 比例 / 日期 · 原文定位 · 版本与核验状态</text></g>
+<g id="data" data-pptx-bounds="56 549 1168 79" fill="#183D36"><text x="56" y="579" font-size="24">数据与任务：SQLite开发　｜　PostgreSQL / Redis / Celery生产目标</text><text x="56" y="619" font-size="20" fill="#B65C47">生产组合尚未完成实测；人工记录与机器状态分别保存。</text></g>
+<g id="footer" data-pptx-bounds="56 654 1168 36" fill="#5F706A" font-size="16"><text x="56" y="677">来源：当前项目代码与验收记录；架构目标不等于生产部署已验收</text><text x="1224" y="677" text-anchor="end">08</text></g>
+</svg>

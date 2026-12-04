@@ -1,0 +1,93 @@
+{
+  "roles": {
+    "body": {
+      "family": "Microsoft YaHei",
+      "size": 28.0,
+      "cjk_chars_per_100px": 3.4,
+      "latin_chars_per_100px": 6.9,
+      "caps_chars_per_100px": 6.4,
+      "digits_chars_per_100px": 6.1,
+      "longest_planned_line": {
+        "px": 2528.7,
+        "slide": "P16",
+        "text": "51review_required、1done。44分22秒，短合成合同、SQ…"
+      }
+    },
+    "title": {
+      "family": "SimSun",
+      "size": 46.0,
+      "cjk_chars_per_100px": 1.9,
+      "latin_chars_per_100px": 3.9,
+      "caps_chars_per_100px": 3.2,
+      "digits_chars_per_100px": 3.5,
+      "longest_planned_line": {
+        "px": 1030.4,
+        "slide": "P19",
+        "text": "演示始终说明：哪一步是现场，哪一步是记录"
+      }
+    },
+    "subtitle": {
+      "family": "SimSun",
+      "size": 32.0,
+      "cjk_chars_per_100px": 2.8,
+      "latin_chars_per_100px": 5.6,
+      "caps_chars_per_100px": 4.6,
+      "digits_chars_per_100px": 5.1,
+      "longest_planned_line": {
+        "px": 860.2,
+        "slide": "P06",
+        "text": "引用可定位、资料可回读、判断有支持、处理有人负责"
+      }
+    },
+    "annotation": {
+      "family": "Microsoft YaHei",
+      "size": 20.0,
+      "cjk_chars_per_100px": 4.7,
+      "latin_chars_per_100px": 9.7,
+      "caps_chars_per_100px": 9.0,
+      "digits_chars_per_100px": 8.6,
+      "longest_planned_line": null
+    },
+    "data": {
+      "family": "Consolas",
+      "size": 64.0,
+      "cjk_chars_per_100px": 1.5,
+      "latin_chars_per_100px": 2.6,
+      "caps_chars_per_100px": 2.5,
+      "digits_chars_per_100px": 2.7,
+      "longest_planned_line": null
+    },
+    "display": {
+      "family": "Microsoft YaHei",
+      "size": 100.0,
+      "cjk_chars_per_100px": 0.9,
+      "latin_chars_per_100px": 1.9,
+      "caps_chars_per_100px": 1.8,
+      "digits_chars_per_100px": 1.7,
+      "longest_planned_line": null
+    },
+    "footnote": {
+      "family": "Microsoft YaHei",
+      "size": 16.0,
+      "cjk_chars_per_100px": 5.9,
+      "latin_chars_per_100px": 12.1,
+      "caps_chars_per_100px": 11.2,
+      "digits_chars_per_100px": 10.7,
+      "longest_planned_line": null
+    },
+    "label": {
+      "family": "Microsoft YaHei",
+      "size": 24.0,
+      "cjk_chars_per_100px": 3.9,
+      "latin_chars_per_100px": 8.1,
+      "caps_chars_per_100px": 7.5,
+      "digits_chars_per_100px": 7.1,
+      "longest_planned_line": null
+    }
+  },
+  "source": "spec_lock.md",
+  "generated_at": "2026-11-04T07:33:58Z",
+  "notes": [
+    "role display (100px, at least twice body) has no display_family and uses body_family; declare display_family if it is display type"
+  ]
+}

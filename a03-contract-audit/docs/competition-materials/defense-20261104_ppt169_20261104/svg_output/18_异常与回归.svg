@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" font-family="Microsoft YaHei" font-size="28" data-pptx-page-role="content">
+<rect id="background" width="1280" height="720" fill="#F4F2EB" data-pptx-role="background"/>
+<g id="header" data-pptx-bounds="56 29 1168 111"><text x="56" y="53" font-size="16" fill="#5F706A">答问备查 / A4 · 工程验证</text><text x="56" y="119" font-family="SimSun" font-size="46" fill="#0B332E">异常要显式，旧结果不能冒充新结果</text></g>
+<g id="input" data-pptx-bounds="56 192 348 213" fill="#183D36"><text x="56" y="232" font-family="SimSun" font-size="32">输入异常</text><text x="56" y="291" font-size="24"><tspan x="56" dy="0">解析 / OCR失败标记</tspan><tspan x="56" dy="42">缺失要素留待确认</tspan></text></g>
+<g id="model" data-pptx-bounds="452 192 348 213" fill="#183D36"><text x="452" y="232" font-family="SimSun" font-size="32">模型异常</text><text x="452" y="291" font-size="24"><tspan x="452" dy="0">超时 / 无效输出显式记录</tspan><tspan x="452" dy="42">恢复尝试或转人工</tspan></text></g>
+<g id="state" data-pptx-bounds="848 192 376 213" fill="#183D36"><text x="848" y="232" font-family="SimSun" font-size="32">状态异常</text><text x="848" y="291" font-size="24"><tspan x="848" dy="0">过期快照409拦截</tspan><tspan x="848" dy="42">版本与人工记录可追踪</tspan></text></g>
+<g id="regression" data-pptx-bounds="56 427 1168 133"><rect x="56" y="427" width="1168" height="133" fill="#DDE8DF"/><text x="80" y="467" font-size="24" fill="#183D36">11月4日已有回归记录：评测100；后端2316通过；前端299通过</text><text x="80" y="509" font-size="20" fill="#5F706A">另有后端1项、前端51项跳过；类型检查和构建通过。本轮PPT制作未重跑这些测试。</text><text x="80" y="542" font-size="16" fill="#5F706A">来源：outputs/defense-database-20261104/quality-gate-final2.log</text></g>
+<g id="boundary" data-pptx-bounds="56 589 1168 49"><text x="56" y="620" font-size="20" fill="#B65C47">回归记录不替代PostgreSQL、Celery、真实业务负载和硬件能耗验收。</text></g>
+<g id="footer" data-pptx-bounds="56 654 1168 36" fill="#5F706A" font-size="16"><text x="56" y="677">工程可验证性与生产可用性分开报告，跳过项不计为通过</text><text x="1224" y="677" text-anchor="end">18</text></g>
+</svg>

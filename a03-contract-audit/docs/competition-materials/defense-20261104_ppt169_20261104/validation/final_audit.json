@@ -1,0 +1,24 @@
+{
+  "passed": true,
+  "slides": 20,
+  "notes": 20,
+  "native_shapes": 299,
+  "text_elements": 306,
+  "picture_placements": 5,
+  "pdf_pages": 20,
+  "rendered_pages": 20,
+  "required_texts_passed": true,
+  "placeholder_check_passed": true,
+  "sha256": "c094871d5e721337aac803a4b8ea906e216c399e2c697ef09204a5e97f2a10ba",
+  "pptx": "C:\\Users\\chentao\\Desktop\\浙江省外包赛\\a03-contract-audit\\docs\\competition-materials\\defense-20261104_ppt169_20261104\\exports\\契鉴_答辩PPT_20261104.pptx",
+  "pdf": "C:\\Users\\chentao\\Desktop\\浙江省外包赛\\a03-contract-audit\\docs\\competition-materials\\defense-20261104_ppt169_20261104\\preview\\final\\契鉴_答辩PPT_20261104.pdf",
+  "timing_seconds": {
+    "speech": 540,
+    "demo": 240,
+    "team": 60,
+    "buffer": 60,
+    "questions": 300
+  },
+  "notes_final_revision_passed": true,
+  "rendered_slide_xml_identical": true
+}

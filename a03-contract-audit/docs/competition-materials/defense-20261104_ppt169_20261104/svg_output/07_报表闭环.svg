@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" font-family="Microsoft YaHei" font-size="28" data-pptx-page-role="content">
+<rect id="background" width="1280" height="720" fill="#F4F2EB" data-pptx-role="background"/>
+<g id="header" data-pptx-bounds="56 29 1168 111"><text x="56" y="53" font-size="16" fill="#5F706A">业务交付 / 06</text><text x="56" y="119" font-family="SimSun" font-size="46" fill="#0B332E">从风险卡到报表，始终使用同一范围</text></g>
+<g id="screenshot" data-pptx-bounds="56 189 864 486"><image href="../images/reports.jpg" x="56" y="189" width="864" height="486" preserveAspectRatio="xMidYMid meet"/></g>
+<g id="claims" data-pptx-bounds="956 188 268 375" fill="#183D36"><text x="956" y="226" font-family="SimSun" font-size="32">范围一致</text><text x="956" y="270" font-size="20">单合同 / 批次可选</text><text x="956" y="350" font-family="SimSun" font-size="32">证据可回查</text><text x="956" y="394" font-size="20">下钻明细，关联整改</text><text x="956" y="474" font-family="SimSun" font-size="32">导出有约束</text><text x="956" y="518" font-size="20"><tspan x="956" dy="0">Excel / Word同快照</tspan><tspan x="956" dy="32">过期快照409拦截</tspan></text></g>
+<g id="boundary" data-pptx-bounds="956 583 268 94"><text x="956" y="606" font-size="20" fill="#B65C47"><tspan x="956" dy="0">付款节点不是实际收付款</tspan><tspan x="956" dy="31">未核验金额</tspan><tspan x="956" dy="31">不汇总为风险敞口</tspan></text></g>
+<g id="footer" data-pptx-bounds="56 678 1168 30" fill="#5F706A" font-size="16"><text x="56" y="699">本机真实界面 · 当前勾选1份合成合同C182；会前审查记录</text><text x="1224" y="699" text-anchor="end">07</text></g>
+</svg>

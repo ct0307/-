@@ -1,0 +1,134 @@
+{
+  "summary": "52份合同、137条风险及全部付款节点与预览一致；两套实际XLSX和DOCX结构核对；同快照导出成功，过期快照409保护。",
+  "all_checks_passed": true,
+  "checks": {
+    "scope_52": true,
+    "preview_risk_ids": true,
+    "preview_unchanged_since_batch_export": true,
+    "xlsx_fixed_snapshot_http_200": true,
+    "docx_fixed_snapshot_http_200": true,
+    "stale_report_id_returns_409": true,
+    "批审验收报表.xlsx:contract_rows_52": true,
+    "批审验收报表.xlsx:contract_ids_equal": true,
+    "批审验收报表.xlsx:risk_ids_equal": true,
+    "批审验收报表.xlsx:risk_rows_no_duplicates": true,
+    "批审验收报表.xlsx:payment_nodes_equal": true,
+    "批审验收报表.xlsx:no_error_cells": true,
+    "固定快照批审报表.xlsx:contract_rows_52": true,
+    "固定快照批审报表.xlsx:contract_ids_equal": true,
+    "固定快照批审报表.xlsx:risk_ids_equal": true,
+    "固定快照批审报表.xlsx:risk_rows_no_duplicates": true,
+    "固定快照批审报表.xlsx:payment_nodes_equal": true,
+    "固定快照批审报表.xlsx:no_error_cells": true,
+    "批审验收报表.docx:all_52_contract_names_present": true,
+    "批审验收报表.docx:extra_contracts_absent": true,
+    "批审验收报表.docx:snapshot_id_present": true,
+    "批审验收报表.docx:warning_present": true,
+    "批审验收报表.docx:all_risk_headings_present": true,
+    "批审验收报表.docx:risk_payloads_complete": true,
+    "固定快照批审报表.docx:all_52_contract_names_present": true,
+    "固定快照批审报表.docx:extra_contracts_absent": true,
+    "固定快照批审报表.docx:snapshot_id_present": true,
+    "固定快照批审报表.docx:warning_present": true,
+    "固定快照批审报表.docx:all_risk_headings_present": true,
+    "固定快照批审报表.docx:risk_payloads_complete": true
+  },
+  "report_id": "dbfbd203c4a84fc776c832f5aa15cd443c62439aa7a1ac2bd1de44de8645408d",
+  "workbooks": {
+    "批审验收报表.xlsx": {
+      "sheets": [
+        "摘要",
+        "审批重点",
+        "合同清单",
+        "风险台账",
+        "风险详情",
+        "证据索引",
+        "整改跟踪",
+        "整改验收记录",
+        "风险矩阵",
+        "付款节点",
+        "口径说明"
+      ],
+      "contracts": 52,
+      "risks": 137,
+      "payment_nodes": 167,
+      "checks": {
+        "contract_rows_52": true,
+        "contract_ids_equal": true,
+        "risk_ids_equal": true,
+        "risk_rows_no_duplicates": true,
+        "payment_nodes_equal": true,
+        "no_error_cells": true
+      },
+      "formula_count": 0,
+      "error_cells": [],
+      "sha256": "7d91201a20b7f1b3c2695eb5176ccc0cc1d35bbd300aceb6741b5a721eebb22d"
+    },
+    "固定快照批审报表.xlsx": {
+      "sheets": [
+        "摘要",
+        "审批重点",
+        "合同清单",
+        "风险台账",
+        "风险详情",
+        "证据索引",
+        "整改跟踪",
+        "整改验收记录",
+        "风险矩阵",
+        "付款节点",
+        "口径说明"
+      ],
+      "contracts": 52,
+      "risks": 137,
+      "payment_nodes": 167,
+      "checks": {
+        "contract_rows_52": true,
+        "contract_ids_equal": true,
+        "risk_ids_equal": true,
+        "risk_rows_no_duplicates": true,
+        "payment_nodes_equal": true,
+        "no_error_cells": true
+      },
+      "formula_count": 0,
+      "error_cells": [],
+      "sha256": "10cd9c2ae84b063a1ab73b1ab55a41a5b757f1d2e604ca3102de66a9efe0036c"
+    }
+  },
+  "documents": {
+    "批审验收报表.docx": {
+      "xml_valid": true,
+      "missing_contract_names": [],
+      "extra_contract_names": [],
+      "risk_heading_count": 137,
+      "missing_risk_payloads": [],
+      "characters": 106287,
+      "checks": {
+        "all_52_contract_names_present": true,
+        "extra_contracts_absent": true,
+        "snapshot_id_present": true,
+        "warning_present": true,
+        "all_risk_headings_present": true,
+        "risk_payloads_complete": true
+      },
+      "sha256": "44f4f8bb88a6d3ef23d914d3f80fa7672c07c8e9c787518840050c398529d660"
+    },
+    "固定快照批审报表.docx": {
+      "xml_valid": true,
+      "missing_contract_names": [],
+      "extra_contract_names": [],
+      "risk_heading_count": 137,
+      "missing_risk_payloads": [],
+      "characters": 106287,
+      "checks": {
+        "all_52_contract_names_present": true,
+        "extra_contracts_absent": true,
+        "snapshot_id_present": true,
+        "warning_present": true,
+        "all_risk_headings_present": true,
+        "risk_payloads_complete": true
+      },
+      "sha256": "fe9e92fb6edb8071f7150b65dc10b90dd036b6caa88a9021dd2557b13b1b0ffa"
+    }
+  },
+  "limitation": "DOCX结构和内容核对不等于所有业务报告页面视觉验收；本轮正式验收报告另行逐页复核。"
+}
